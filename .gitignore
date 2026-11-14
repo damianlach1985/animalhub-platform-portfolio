@@ -1,0 +1,28 @@
+# PhpStorm
+.idea/
+
+# Symfony
+/apps/backend/vendor/
+/apps/backend/var/
+/apps/backend/.env.local
+/apps/backend/.env.*.local
+/apps/backend/.phpunit.cache
+/apps/backend/.phpunit.result.cache
+/apps/backend/.phpunit-watcher.yml
+
+# Frontend
+/apps/frontend/node_modules/
+/apps/frontend/dist/
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+
+# System
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env.local
+.env.*.local
