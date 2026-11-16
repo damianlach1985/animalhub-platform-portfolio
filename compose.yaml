@@ -9,6 +9,8 @@ services:
     volumes:
       - ./apps/backend:/var/www/html
     working_dir: /var/www/html
+    environment:
+      DATABASE_URL: "mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?serverVersion=8.4"
 
   nginx:
     image: nginx:stable-alpine
@@ -22,11 +24,13 @@ services:
 
   mysql:
     image: mysql:8.4
+    ports:
+      - "127.0.0.1:3307:3306"
     environment:
-      MYSQL_ROOT_PASSWORD: local_root_password
-      MYSQL_DATABASE: animalhub
-      MYSQL_USER: animalhub
-      MYSQL_PASSWORD: local_app_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
     volumes:
       - mysql_data:/var/lib/mysql
 
