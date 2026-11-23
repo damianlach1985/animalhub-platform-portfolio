@@ -1,121 +1,249 @@
 # AnimalHub Platform Portfolio — decyzje architektoniczne
 
-**Stan na:** 2026-11-15  
-**Status:** żywy dokument; odróżniamy decyzje zaakceptowane od hipotez do weryfikacji.  
-**Przeznaczenie:** źródło ustaleń w repozytorium `animalhub-platform-portfolio`, najlepiej `docs/architecture/architecture-decisions.md`.
+**Stan na:** 2026-11-23 (aktualizacja dokumentu rozpoczętego 15.11.2026)  
+**Status:** żywy dokument; rozdzielamy decyzje **POTWIERDZONE**, prace **ZAIMPLEMENTOWANE**, **PLAN** i kwestie **OTWARTE**.  
+**Repozytorium:** `animalhub-platform-portfolio` (prywatny monorepo).  
+**Docelowa ścieżka:** `docs/architecture/AnimalHub_Architecture_Decisions_2026-11-15.md`.
 
-## 1. Wizja produktu — POTWIERDZONE
+> **Zasada interpretacji:** informacje w sekcji „Stan implementacji” wynikają z ostatnich wyników i potwierdzeń użytkownika, nie z automatycznego przeglądu repozytorium. Zatwierdzony *stack docelowy* nie oznacza, że już działa lokalnie. Dokument konsoliduje decyzje z 15–23 listopada, zastępując starsze propozycje (m.in. MySQL/BIGINT i AWS w bieżącej roadmapie).
 
-AnimalHub to platforma do hobbystycznej i profesjonalnej opieki nad zwierzętami oraz zarządzania hodowlami, od jednego zwierzęcia do dużej kolekcji. Docelowo może wspierać schroniska i fundacje (przyjęcia, opieka, adopcje, domy tymczasowe). Nie jest to system do przemysłowej produkcji zwierzęcej / hodowli bydła rzeźnego.
+## 1. Wizja i zakres produktu — POTWIERDZONE
 
-Główne ścieżki produktu: zwierzęta towarzyszące (*Companion*), egzotyka / terrarystyka (*Exotic*) oraz akwarystyka (*Aquarium*). To **widoki/obszary doświadczenia użytkownika, nie automatycznie trzy bounded contexts**. Podział tylko według gatunku jest niespójny, bo akwarium oznacza środowisko, a papuga, żółw i inne gatunki pasują do wielu kategorii.
+AnimalHub pomaga osobom prywatnym, hodowcom hobbystycznym oraz organizacjom prowadzić ewidencję zwierząt i opieki nad nimi. W przyszłości może obsługiwać schroniska, fundacje, adopcje i domy tymczasowe. Nie obejmuje przemysłowej hodowli zwierząt na mięso, mleko lub futra; taki produkt wymagałby osobnej strategii.
 
-Pierwsze cztery scenariusze reprezentatywne:
-1. **Pies** — indywidualna kartoteka, gatunek, podstawowa historia, opieka, zdrowie w dalszym etapie, znani i nieznani rodzice, pochodzenie.
-2. **Wąż** — indywidualna kartoteka, karmienia i pomiary, terrarium / pojemnik rack → regał → pomieszczenie, historia przenosin.
-3. **Ptaszniki** — np. 500 młodych po kokonie jako partia, zmiany liczebności, podziały, wydzielanie pojedynczych osobników bez utraty pochodzenia.
-4. **Ryby w akwarium** — akwarium jako HousingUnit, kilka jednorodnych gatunkowo partii (np. neony i kiryski), opcjonalne indywidualne kartoteki wartościowych ryb, wybrane parametry wody.
+Trzy **doświadczenia produktu/UI**, **nie** odrębne BC z definicji:
+- **Companion:** zwierzęta towarzyszące;
+- **Exotic:** terrarystyka i zwierzęta egzotyczne;
+- **Aquarium:** akwarystyka.
 
-## 2. Główna architektura — POTWIERDZONE / KIERUNEK
+Przykładowe przypadki użycia:
+1. **Pies:** indywidualna kartoteka, opieka, pochodzenie, w przyszłości zdrowie.
+2. **Wąż:** indywidualna kartoteka, terrarium, historia karmienia i przenosin.
+3. **Ptaszniki:** zbiorcza partia 500 młodych, podział partii i kontrola liczebności.
+4. **Akwarium:** jeden zbiornik, wiele gatunków i partii, parametry środowiska.
 
-- **Backend:** PHP 8.4, Symfony 8.1 (aktualny stan), Doctrine ORM/DBAL, Doctrine Migrations, MySQL 8.4.
-- **Frontend:** Vue 3 + TypeScript (planowany), osobna aplikacja w monorepo.
-- **AI:** osobny serwis Python/FastAPI w przyszłości, wyłącznie po zdefiniowaniu prawdziwego przypadku użycia i zabezpieczeń.
-- **Architektura wdrożeniowa:** modularny monolit backendu, bez dzielenia od początku na mikroserwisy.
-- **DDD:** model bogaty w zachowania i niezmienniki; język domenowy; agregaty wyznaczane granicami spójności, nie według tabel.
-- **Architektura heksagonalna (Ports & Adapters):** domena bez zależności od Symfony, Doctrine i HTTP. Application koordynuje przypadki użycia; Infrastructure implementuje adaptery i porty. Umiejscowienie portów zależy od ich właściciela w modelu.
-- **CQRS:** rozdział `Command`/`Query` i handlerów na poziomie Application tam, gdzie ma uzasadnienie; **bez osobnych baz odczytu/zapisu na starcie**.
-- **Vertical slices:** funkcjonalności implementowane end-to-end (test domeny → use case → adapter Doctrine → API → test integracyjny → minimalny UI).
-- **REST API:** `/api/v1/...`, walidacja na granicach, jawne DTO i błędy, OpenAPI.
-- **Modyfikacje stanu:** transakcje i kontrola współbieżności tam, gdzie jest potrzebna; nie wolno zwiększać populacji wskutek podziału ani liczyć tych samych osobników dwa razy.
-- **Historia zdarzeń liczebności:** dziennik zmian, bez pełnego Event Sourcingu w pierwszej wersji. Możliwy stan bieżący plus niezmienna / korygowalna zapisami historia operacji.
-- **Asynchroniczność:** Symfony Messenger dla realnych potrzeb (powiadomienia, zadania); Outbox i idempotencja, gdy pojawi się komunikacja asynchroniczna. Kafka/mikroserwisy nie są wymagane na start.
-- **Jakość:** PHPUnit, testy domenowe i integracyjne z MySQL, PHPStan, automatyczne formatowanie, GitHub Actions CI, `composer audit`, przegląd zależności, kontrola sekretów. Testy izolacji Workspace i uprawnień API.
-- **Środowisko:** Windows 11 + WSL2 Ubuntu, Docker Desktop, PhpStorm. Docker Compose (PHP-FPM, Nginx, MySQL). `127.0.0.1:3307:3306` dla MySQL; frontend/backend nie powinny korzystać z połączenia MySQL bezpośrednio z przeglądarki.
-- **Repozytorium:** prywatny monorepo `animalhub-platform-portfolio`, bez publicznej licencji; wersjonowane `composer.json` + `composer.lock`; `vendor` ignorowany; główny `/.env` (lokalne hasła Docker) ignorowany, `.env.example` do wersjonowania; `apps/backend/.env` (bez sekretów) może być wersjonowany. Unikamy prawdziwych sekretów w repo.
+Hipoteza przewagi produktu do sprawdzenia z użytkownikami: **łatwy import danych z istniejących systemów i CSV → zarządzanie kolekcją → publiczna strona hodowcy → oferty i rezerwacje**. Walidacja rynkowa nie blokuje prac nad pierwszym portfolio.
 
-## 3. Język i model pojęciowy — POTWIERDZONE / KIERUNEK
+## 2. Priorytet portfolio i etapy — POTWIERDZONE
 
-1. **Individual / Animal:** osobnik z indywidualną kartoteką i tożsamością. Opcjonalny identyfikator zewnętrzny (obrączka, chip, numer hodowlany).
-2. **PopulationBatch (partia ewidencyjna):** zbiorcza ewidencja nierozróżnianych osobników, w modelu początkowym **jednego gatunku**; może istnieć wiele partii tego samego gatunku. Jedna partia nie jest tym samym co gatunek ani zbiornik.
-3. **HousingUnit:** miejsce utrzymywania (akwarium, terrarium, klatka, pojemnik rack, wybieg). Jeden zbiornik może zawierać osobniki i partie wielu gatunków. Nie jest jednostką ewidencyjną populacji.
-4. **Location / Facility / Room / Rack / Position:** struktura lokalizacji, niezależna od konkretnego HousingUnit; przestawienie terrarium może nie oznaczać przenosin zwierzęcia do innego terrarium.
-5. **Placement:** przypisanie osobnika lub odpowiednio określonego stanu partii do miejsca, z historią. **Do doprecyzowania:** czy partia może być rozdzielona między kilka lokalizacji bez formalnego podziału, czy każda lokalizacja otrzymuje odrębną podpartię.
-6. **Origin / Parentage:** trwała informacja o pochodzeniu, niezależna od miejsca, aktualnej grupy i właściciela; miot, zniesienie, kokon, hodowca zewnętrzny, rodzice (także niewprowadzeni do AnimalHub). Dane rodziców mogą być częściowe/nieznane; później możliwe połączenie wpisu zewnętrznego z osobnikiem w platformie.
-7. **Litter / Clutch / EggSac:** konkretne procesy/rezultaty rozrodu, nie jeden uniwersalny proces dla wszystkich gatunków. `Cohort` jako osobna encja **nie jest zatwierdzona**; pochodzenie i bieżąca grupa są rozdzielone.
-8. **PopulationEstimate:** liczebność dokładna, zakres (np. 400–500), przybliżona (około 450) lub nieznana; obowiązuje zasada niewytwarzania fałszywej dokładności. Kolonia mrówek może dodatkowo mieć liczby według kast (królowa, robotnice, żołnierze).
-9. **PopulationMovement / ledger:** historia zdarzeń i przyczyn zmian liczebności (narodziny/pozyskanie, wydzielenie, podział, strata, sprzedaż, wykorzystanie jako karmówka, korekta), ze znacznikiem czasu, aktorem i ewentualnym dokumentem. Wymagana spójność i możliwość odtworzenia zmian.
-10. **AnimalCollection:** dowolna grupa logiczna osobników/partii, potencjalnie różnych gatunków i lokalizacji — **nie w MVP**, tylko jeśli potwierdzimy konkretny przypadek użycia. Nie mieszać z HousingUnit.
-11. **Purpose / role:** zwierzę hodowlane/domowe/na sprzedaż/karmówka może pełnić kilka ról jednocześnie. **Nie zdecydowano** o jednym enumie; wymaga analizy procesów.
-12. **FeedManagement:** ważny przyszły obszar karmówki i kosztów karmienia; żywe hodowane karaczany/świerszcze mogą być partiami populacji, kupione mrożone myszy — pozycjami zapasów. Powiązania z konsumpcją karmówki i zdarzeniami karmienia.
-13. **Environment / Equipment:** pomiary typu pH/GH/KH/zasolenie/azotany dla środowisk wodnych, ale urządzenia i monitoring dotyczą też terrariów, inkubatorów, wolier (ogrzewanie, termostaty, oświetlenie, alarmy). Nie dodajemy wszystkich pól bezpośrednio do Animal.
+**Cel na teraz:** jak najszybciej stworzyć wiarygodne, działające portfolio **Senior PHP / Senior Backend**, z czytelnymi testami i dokumentacją. Nie dokładamy technologii wyłącznie dla listy na CV. Rekrutacje nie muszą czekać na ukończenie projektu.
 
-## 4. Potencjalne moduły i granice — HIPOTEZY, NIE ZATWIERDZONE BOUNDED CONTEXTS
+### Milestone A — pierwsze portfolio gotowe do pokazania
 
-**Główna domena:** `AnimalManagement`, początkowo rozpatrywana jako **jeden bounded context**, z wewnętrznymi odpowiedzialnościami `Population`, `Housing`, `Husbandry`, `Origin/Reproduction`, `Health`, `Environment`. Nie tworzymy katalogów dla wszystkich na zapas.
+1. Model `Population/Animal` z typowanymi identyfikatorami UUIDv7 i testami jednostkowymi.
+2. Docelowe środowisko **PHP 8.5 + PostgreSQL 18** oraz krótki spike mapowania Doctrine XML z Value Objects.
+3. Podstawowe reguły jakości (PHPUnit, PHPStan, PHP-CS-Fixer, Deptrac/CI w rozsądnym zakresie).
+4. Minimalne `Workspace`/`Membership`, autoryzacja i PostgreSQL RLS, z testami izolacji tenantów.
+5. `RegisterAnimal`, odczyt/listowanie, REST API i OpenAPI.
+6. Minimalny Vue 3 + TypeScript (rejestracja i lista), dane demo, README, instrukcja uruchomienia i dowody jakości.
 
-**Platforma:** `Workspace/Organization` (prywatna przestrzeń, hodowla, organizacja; izolacja danych i członkostwo), `IdentityAccess` (konta i uprawnienia).
+**Warunek ukończenia:** jedna funkcjonalność end-to-end działająca na rzeczywistej bazie, z przechodzącymi testami. RabbitMQ, Python/AI, Keycloak i AWS **nie blokują Milestone A**. Kolejność niektórych narzędzi jakości względem kodu może być iteracyjna.
 
-**Możliwe przyszłe konteksty:** `ShelterOperations` (przyjęcia, kwarantanna, dom tymczasowy, adopcje, przekazania), `FeedManagement` i `Inventory`, `Finance`/koszty, `DocumentManagement`. Ich granice ustalimy według rzeczywistych procesów i niezmienników, nie tylko nazw folderów.
+### Milestone A+ — po pierwszym działającym demo
 
-## 5. Cztery scenariusze portfolio — PLAN
+`PopulationBatch` (partia jednego gatunku), tworzenie i podział z niezmiennikiem sumy liczebności, transakcja, optimistic locking, konflikt HTTP 409 i deterministyczny test dwóch transakcji/połączeń. Pełny ledger, łączenie partii i wydzielanie pojedynczych osobników mogą zostać rozszerzeniami. **A+ nie jest warunkiem pierwszego pokazu portfolio.**
 
-| Scenariusz | Minimalny rezultat | Ważna cecha architektury |
+### Milestone B — rozbudowa produktu i portfolio AI
+
+1. Lokalny katalog gatunków oraz import próbki taksonomicznej.
+2. Deterministyczny import CSV: mapowanie kolumn, preview, walidacja, błędy i zatwierdzenie przez użytkownika.
+3. Asynchroniczny import większych plików: **RabbitMQ + Symfony Messenger**, retry, idempotencja, kontrola stanu zadań.
+4. Python/FastAPI i asystent LLM do **proponowania** mapowania kolumn/gatunków, z oceną pewności i ręczną akceptacją.
+5. Ewaluacja jakości AI, bezpieczeństwo danych i obserwowalność; następnie Housing, Husbandry, Media, PublicPresence i Commerce.
+
+### AWS — całkowicie osobna ścieżka
+
+**AWS / Terraform / ECS / ECR / IAM / VPC nie są elementami bieżącej roadmapy AnimalHub.** Nauka Cloud Architecture będzie osobnym projektem w innym terminie. Nie tworzymy teraz `animalhub-aws-lab`, infrastruktury AWS ani wymogu chmurowego wdrożenia. Potencjalny przyszły lab może wykorzystywać ten sam obraz aplikacji lub niezależną aplikację demonstracyjną, lecz nie jest zależnością AnimalHub. Bieżące demo ma działać lokalnie; późniejsze wdrożenie publiczne może użyć prostego serwera/VPS po zapewnieniu bezpieczeństwa.
+
+## 3. Stack i sposób pracy — POTWIERDZONE / STAN DOCELOWY
+
+| Obszar | Decyzja | Stan na 23.11 |
 |---|---|---|
-| Pies | indywidualna kartoteka, pochodzenie i podstawowe zdarzenia | tożsamość i model domenowy |
-| Wąż | osobnik, pojemnik/rack/pokój, historia przypisań, karmienie | Housing, historia, walidacja |
-| Ptasznik | partia 500, podział, wydzielenie osobników, ledger liczebności | transakcje, agregaty, testy niezmienników |
-| Akwarium | HousingUnit, 2 gatunki/partie, opcjonalna ryba indywidualna, pomiary wody | współdzielone środowisko i różne modele ewidencji |
+| Backend | Symfony 8, **PHP 8.5** | Symfony działa; ostatnio potwierdzony kontener **PHP 8.4.27**; upgrade planowany |
+| Baza danych | **PostgreSQL 18**, natywny typ `uuid` | Zatwierdzona migracja z MySQL; ostatnio potwierdzona konfiguracja uruchomiona na MySQL 8.4 |
+| Identyfikatory | **UUIDv7**, generowane w aplikacji | Value Objects działają, testy przechodzą; generator do implementacji |
+| Persystencja | Doctrine ORM/DBAL, migracje; **XML poza Domain** | Doctrine obecne, mapowanie nowego modelu i PostgreSQL spike jeszcze do wykonania |
+| API | REST `/api/v1/...`, DTO, walidacja, OpenAPI | Działa healthcheck; Animal API jeszcze nie powstało |
+| Frontend | Vue 3 + TypeScript | Plan |
+| Messaging | RabbitMQ + Symfony Messenger | Plan Milestone B, nie wymaga AMQP teraz |
+| Python / AI | FastAPI i kontrolowane użycie LLM | Plan Milestone B |
+| Automatyzacja | PHPUnit, PHPStan, PHP-CS-Fixer, Deptrac, GitHub Actions | PHPUnit działa; pozostałe sprawdzać i wdrażać sukcesywnie |
+| Środowisko | WSL2 Ubuntu, Docker Desktop, Nginx, PHP-FPM, PhpStorm | Działa w dotychczasowej konfiguracji |
 
-**Strategia:** najpierw backendowy fundament + jedna kompletna funkcjonalność, po niej niewielki frontend Vue. Dalej rozwój frontend/backend w kolejnych vertical slices. **Nie** budujemy całego API przed pierwszym ekranem, ani nie zaczynamy od w pełni dopracowanego UI.
+Architektura: **modularny monolit**, DDD, heksagonalna (Ports & Adapters), lekkie CQRS. Domain nie zależy od Symfony, Doctrine, HTTP ani warstwy Infrastructure. Application koordynuje przypadki użycia; adaptery techniczne znajdują się w Infrastructure/Presentation. Brak mikroserwisów i Event Sourcingu na start.
 
-## 6. Kolejność wdrożenia — PLAN ROBOCZY
+**Sposób pracy:** małe pionowe przekroje (vertical slices), kod, potem odpowiednie testy; **TDD nie jest obowiązkowe**. Nie tworzymy dziesięciu pustych modułów i nie sprawdzamy ręcznie `php -l` po każdej klasie. Testy i jakość przed zamknięciem danego kroku. Regularne małe commity/pushe.
 
-0. **Dokończenie dokumentacji i jakości fundamentu:** ADR-y, diagram kontekstów, PHPStan, standard formatowania, GitHub Actions, testy, sprawdzenie konfiguracji bezpieczeństwa i `.env`.
-1. **Population / Individual:** domena, walidacja, port repozytorium, Doctrine, migracja, `CreateIndividual` i `GetIndividual`, API, testy jednostkowe/integracyjne.
-2. **Minimalny Vue UI:** utworzenie i podgląd osobnika, obsługa błędów API; jeden vertical slice działa od końca do końca.
-3. **PopulationBatch:** partia, dokładna liczebność, historia zmian, podział, wydzielenie osobników, transakcje i testy niezmienników; rozszerzenie liczebności przybliżonych po opracowaniu reguł.
-4. **Housing:** lokalizacje, pojemniki, przypisania, historia przenosin.
-5. **Husbandry i Environment:** karmienie, pomiary, odczyty wody dla akwarium.
-6. **Workspace / minimalne IdentityAccess:** wprowadzić izolację danych najpóźniej przed użyciem przez wielu użytkowników; uprawnienia i testy BOLA nie mogą być odkładane do końca.
-7. **Rozwój:** rozród/pochodzenie w różnych procesach, zdrowie, FeedManagement, schroniska, monitoring, AI (jeśli mamy uzasadniony przypadek).
+## 4. DDD: Domain, Subdomain, BC i warstwy — POTWIERDZONE
 
-**Uwaga:** kolejność jest robocza. Jeśli pierwsze endpointy mają być wieloużytkownikowe, minimalny Workspace i autoryzację wprowadzamy wcześniej, zanim pojawią się produkcyjne dane.
+- **Domain (domena biznesowa):** całość problemu rozwiązywanego przez AnimalHub; **nie** katalog `Domain/`.
+- **Subdomain (subdomena):** obszar problemu, np. ewidencja zwierząt (`Population`) lub zarządzanie przestrzenią użytkownika (`Workspace`).
+- **Bounded Context (BC):** granica obowiązywania spójnego modelu domenowego i jego języka. W obecnym projekcie `Population` i `Workspace` traktujemy jako odpowiadające subdomenom BC; zgodność 1:1 jest **decyzją projektową**, nie zasadą DDD.
+- **Domain Layer (`Domain/`):** implementacja reguł biznesowych danego BC: encje, Value Objects, agregaty, niezmienniki, ewentualnie porty domenowe.
+- **Application:** przypadki użycia, komendy/zapytania, transakcje i koordynacja.
+- **Infrastructure:** Doctrine, PostgreSQL, implementacje repozytoriów, generatory identyfikatorów, integracje.
+- **Presentation:** kontrolery/API, request/response DTO i mapowanie błędów.
 
-## 7. Dodatkowe praktyki techniczne — PRIORYTETY
+`AnimalManagement` i `Platform` to **grupy odpowiedzialności biznesowych**, nie automatycznie pojedyncze BC. `Shared` nie jest subdomeną ani BC; jego bardzo mały współdzielony fragment (`UuidV7Identifier`) stanowi wspólną mechanikę identyfikatorów. Unikamy zamieniania `Shared` w magazyn wszystkich modeli.
 
-**Wysoki priorytet:** testy automatyczne (domena/integracja/API), PHPStan, CI w GitHub Actions, kontrola zależności (`composer audit`), OpenAPI, walidacja input DTO, dokumentacja ADR i testy reguł liczebności, kontrola uprawnień per Workspace.
+### Aktualna struktura istotna dla Milestone A
 
-**Średni priorytet:** architektoniczne testy zależności (np. Deptrac), Messenger przy realnym procesie asynchronicznym, outbox i idempotencja przy niezawodnych zdarzeniach integracyjnych, logi strukturalne, OpenTelemetry traces i metrics, wdrożenie chmurowe z Infrastructure as Code (Terraform/OpenTofu), GitHub Actions deploy.
+```text
+apps/backend/
+├── src/
+│   ├── Shared/
+│   │   └── Domain/Identifier/
+│   │       └── UuidV7Identifier.php          # wspólna walidacja/porównywanie UUIDv7
+│   ├── Platform/                              # grupa odpowiedzialności wspierających
+│   │   └── Workspace/                         # subdomena + BC Workspace
+│   │       └── Domain/ValueObject/
+│   │           └── WorkspaceId.php
+│   └── AnimalManagement/                      # główny obszar produktu
+│       └── Population/                        # subdomena + pierwszy BC
+│           └── Domain/
+│               ├── Entity/
+│               │   └── Animal.php             # encja domenowa
+│               └── ValueObject/
+│                   ├── AnimalId.php
+│                   └── SpeciesId.php
+└── tests/
+    └── Unit/AnimalManagement/Population/Domain/
+        ├── Entity/AnimalTest.php
+        └── ValueObject/AnimalIdTest.php
+```
 
-**Później / tylko dla konkretnego uzasadnienia:** Kubernetes/GitOps, rozdział CQRS na osobne modele magazynowania, Kafka, pełny Event Sourcing, wieloserwisowa architektura, złożony komponent AI. Te elementy nie są celem samym w sobie.
+**Konwencja:** lokalizacja `Animal.php` to `Domain/Entity/`, nie `Domain/Model/`; namespace musi odpowiadać katalogom zgodnie z PSR-4. Testy jednostkowe odzwierciedlają strukturę klasy w `src`.
 
-## 8. Otwarte decyzje architektoniczne
+Po rozpoczęciu Application i Infrastructure dodajemy je do `Population/` według rzeczywistego kodu, np. `RegisterAnimalCommand`, `RegisterAnimalHandler`, port `AnimalRepository`, adapter Doctrine, mapowanie XML i API. Nie zakładamy ich wcześniejszego istnienia.
 
-- Czy `PopulationBatch` jest niezależna od lokalizacji, czy stan w każdym HousingUnit musi mieć osobną partię/podpartię?
-- Jak wykrywać i obsługiwać utratę identyfikowalności po wymieszaniu pochodzących z różnych źródeł osobników?
-- Jak przechowywać zakres i przybliżenie liczebności przy zużyciu, stratach i sprzedaży?
-- Jak zdefiniować granice transakcji przy wydzielaniu osobników z partii?
-- Czy `AnimalCollection` ma odrębny konkretny przypadek użycia?
-- Jakie operacje wymagają pełnych danych rodziców, a kiedy wystarczą niezweryfikowane dane zewnętrzne?
-- Kiedy `Origin/Reproduction`, `Housing` lub `Environment` rzeczywiście wymagają własnego bounded context, zamiast pozostać modułami `AnimalManagement`?
-- Jak wyceniać hodowaną karmówkę i rozliczać koszty karmienia (w późniejszym etapie)?
-- Dokładna strategia uwierzytelniania / uprawnień / multi-tenancy w MVP.
+## 5. Identyfikatory i model Animal — POTWIERDZONE / CZĘŚCIOWO WDROŻONE
 
-## 9. Stan repozytorium i lokalnego środowiska (ostatnio potwierdzony)
+- Jedyny wewnętrzny techniczny identyfikator encji to **UUIDv7**; odchodzimy od wcześniejszej decyzji `BIGINT AUTO_INCREMENT` i nie dodajemy automatycznie równoległego ID typu BIGINT.
+- `AnimalId`, `WorkspaceId`, `SpeciesId` są **różnymi typami** z własną semantyką. Wszystkie dziedziczą wspólną klasę `Shared/Domain/Identifier/UuidV7Identifier`.
+- Wspólna klasa wymusza format UUIDv7, normalizuje do małych liter, porównuje wartości **wraz z typem konkretnym**. Domain pozostaje niezależna od Symfony UID.
+- `AnimalId` leży w `AnimalManagement/Population/Domain/ValueObject`; `WorkspaceId` w `Platform/Workspace/Domain/ValueObject`; **`SpeciesId` obecnie w `Population/Domain/ValueObject`**.
+- Identyfikator będzie tworzony **przed** utworzeniem agregatu przez generator użyty w warstwie Application (port + adapter). `Animal::register(id, workspaceId, speciesId, name)` otrzymuje gotowe VO; ID nie jest `?int`, nie czeka na `AUTO_INCREMENT`.
+- `Animal` to indywidualnie identyfikowany osobnik; ma niezmienne typowane `AnimalId`, `WorkspaceId`, `SpeciesId`, opcjonalne imię; podane imię jest przycinane, a pusty ciąg po `trim` odrzucany.
+- Obce identyfikatory z plików/importowanych systemów będą przechowywane osobno jako `source + external_id`; nie zastępują wewnętrznego UUIDv7.
+- Weryfikujemy spike Doctrine ORM: **mapowanie XML natywnego PostgreSQL `uuid` na typed VO, prywatny konstruktor/readonly i hydracja**. Gdy mapowanie bezpośrednie będzie zbyt kruche, rozważymy odrębny model persystencji i mapper; nie deklarujemy sukcesu przed testem integracyjnym.
 
-- Prywatny monorepo GitHub `damianlach1985/animalhub-platform-portfolio`; katalog lokalny `~/projects/animalhub-platform-portfolio` w WSL.
-- `apps/backend`: Symfony 8.1.11 / PHP 8.4, endpoint `GET /api/v1/health` odpowiada HTTP 200, PHPUnit 1 test / 5 asercji potwierdzony wcześniej.
-- Doctrine ORM/Migrations zainstalowane; `doctrine:migrations:status` widział bazę `animalhub`. `doctrine:migrations:sync-metadata-storage` stworzył tabelę `doctrine_migration_versions` (potwierdzone przez użytkownika).
-- MySQL 8.4 podłączony do PhpStorm `127.0.0.1:3307` i test połączenia zakończył się sukcesem.
-- Docker Compose PHP + Nginx + MySQL, port Nginx 8080; lokalne sekrety Compose w ignorowanym `/.env`, `compose.yaml` wersjonowany.
-- Widoczna struktura Symfony: `src/Controller/HealthController.php`, `src/Kernel.php`, puste katalogi `Entity` / `Repository` z `.gitignore`. Nie zakładamy, że inne planowane moduły już istnieją.
+**Ostatnio potwierdzone przez użytkownika:** testy `AnimalIdTest` oraz `AnimalTest` przechodzą po poprawieniu importów i namespace (`SpeciesId` był błędnie zadeklarowany w przestrzeni `SpeciesCatalog`). Nie twierdzimy jeszcze, że testy PostgreSQL/Doctrine działają.
 
-## 10. Zasady prowadzenia projektu
+## 6. Gatunek i przyszła taksonomia — DECYZJA NA MVP / PLAN
 
-- Pracujemy małymi, weryfikowanymi krokami; przed kolejnym krokiem sprawdzamy wynik.
-- Każdą komendę wyjaśniamy (argumenty, dlaczego wykonujemy, oczekiwany rezultat).
-- Nie tworzymy 10 pustych modułów i katalogów „na zapas”.
-- Nie wybieramy technologii tylko dla atrakcyjnej listy na CV; ważniejsza jest jakość realizacji i uzasadnienie ADR.
-- Utrzymujemy rozdział: **POTWIERDZONE**, **HIPOTEZA**, **PLAN**, **OTWARTE**.
-- Preferujemy prywatność danych użytkowników, minimalne uprawnienia, bezpieczeństwo sekretów i odpowiedzialne zastosowanie AI.
+**Na Milestone A nie tworzymy osobnego BC `SpeciesCatalog`.** Minimalna informacja o gatunkach i `SpeciesId` należą obecnie do `Population`; `Animal` przechowuje referencję po ID. Ewentualna minimalna encja referencyjna `Species` w Population jest **planem**, nie potwierdzoną implementacją.
+
+Przesłanka: każde `Animal` ma gatunek, natomiast sam fakt współużywania informacji o gatunku przez Housing/Husbandry/Reproduction nie uzasadnia osobnego BC. O osobnym module/BC zdecydują rzeczywiste wymagania niezależnej taksonomii (synonimy, hierarchia, wersjonowanie, importy, zarządzanie nazwami).
+
+### Źródła danych na później
+
+- **Catalogue of Life (COL), szczególnie Extended Release (XR):** preferowany kandydat na lokalny katalog referencyjny; umożliwia pobieranie danych i wybranych grup.
+- **GBIF:** wsparcie dopasowania nazw i integracji importu; nie planujemy opierać nowego katalogu na nieaktualizowanym historycznym GBIF Backbone Taxonomy.
+- Oficjalne strony: https://www.catalogueoflife.org/data/download, https://www.catalogueoflife.org/, https://www.gbif.org/.
+
+**Nie pobieramy teraz milionów rekordów.** Na początek mały zestaw gatunków demonstracyjnych. W Milestone B osobny importer pobierze **wybrane grupy zwierząt** (ssaki, ptaki, gady, płazy, ryby, pajęczaki, owady, wybrane inne bezkręgowce) i będzie aktualizował lokalny katalog PostgreSQL poprzez walidację/staging.
+
+Projektowane minimum: wewnętrzny stabilny `SpeciesId` (UUIDv7), nazwa naukowa, ranga, status nazwy i synonimy, referencje do źródeł zewnętrznych (`source`, `external_id`, `source_version`) i — jeśli potrzebne — relacja nadrzędności. **Nie utożsamiamy gatunku z rasą psa ani odmianą/morphem hodowlanym**: to przyszłe, odrębne pojęcia.
+
+Import/aktualizacja katalogu musi obsługiwać limity rozmiaru, błędne rekordy, duplikaty, historię źródła, kontrolę zmian i bezpieczne rozpakowywanie. Dostęp do otwartych danych może być bezpłatny, lecz przed wykorzystaniem komercyjnym **sprawdzimy warunki licencyjne konkretnego wydania, atrybucję i prawa do danych pochodnych**. Nie zakładamy prawa do kopiowania zdjęć czy opisów z innych serwisów. Lokalny katalog ma uniezależniać codzienną pracę od dostępności zewnętrznego API.
+
+**Decyzja do ponownej oceny w Milestone B:** czy synchronizacja COL i operacje taksonomiczne zasługują na własny moduł/BC `SpeciesCatalog`, czy pozostają częścią Population. Możliwy refactoring granic będzie osobnym zadaniem, nie tylko zmianą namespace.
+
+## 7. Multi-tenancy, tożsamość i bezpieczeństwo — POTWIERDZONE / DO IMPLEMENTACJI
+
+- `Workspace` ma typ `PERSONAL` lub `ORGANIZATION`. Użytkownik może należeć do wielu Workspace, relacja `Membership` zawiera role `OWNER`, `EDITOR`, `VIEWER`; zachowujemy regułę istnienia co najmniej jednego OWNER.
+- `WorkspaceId` oznacza **przestrzeń zarządzania**, niekoniecznie prawnego właściciela zwierzęcia ani miejsce jego przebywania. Każdy `Animal` i `PopulationBatch` należą do jednego aktualnego Workspace.
+- Shared database, tenant discriminator `workspace_id`. Backend ustala Workspace z uwierzytelnionej tożsamości i uprawnionego Membership; sam parametr od klienta nie daje dostępu.
+- **PostgreSQL Row-Level Security (RLS)** od pierwszej tabeli tenantowej, wraz z tenant-scoped repository queries. Rola aplikacji nie jest superuserem, właścicielem tabel ani `BYPASSRLS`.
+- Aktywny Workspace dla zapytań SQL ustawiamy **w obrębie transakcji** (także odczytów), np. `SET LOCAL`/`set_config(..., true)` za portem `TransactionManager`. Brak kontekstu ma **fail closed** (`NULLIF(current_setting('app.workspace_id', true),'')::uuid`). Polityki obejmują `USING` i `WITH CHECK`.
+- Testujemy izolację A/B przy odczycie/zapisie, brak kontekstu, pracę workera oraz cross-tenant referencje. Same FK mogą obchodzić RLS podczas sprawdzania integralności; przy istotnych relacjach rozważamy odpowiednie kompozytowe `(workspace_id, id)` FK lub jawne niezmienniki/ograniczenia i testy.
+- Docelowo provider OIDC, możliwy **Keycloak** i SSO dla kilku produktów. **Nie blokuje pierwszego lokalnego demo**; tymczasowe uwierzytelnianie nie jest przeznaczone do publicznej produkcji. Zewnętrzną tożsamość kojarzymy poprzez `issuer + subject`, nie sam email; wewnętrzny User zachowuje własne ID.
+- Uprawnienia API nie wynikają automatycznie z roli PostgreSQL/RLS; potrzebne są reguły dostępu do operacji. API zasobu obcego może zwrócić 404 dla nieujawniania istnienia; nie stosujemy 404 bezrefleksyjnie do każdego błędu autoryzacji.
+
+### PostgreSQL: role, migracje i testy — DECYZJA
+
+- **`animalhub_migrator`:** właściciel schematu i tabel; migracje jako osobny krótko żyjący proces.
+- **`animalhub_app`:** najmniejsze uprawnienia do operacji aplikacyjnych, bez własności tabel i bypass RLS.
+- Docker Compose ma mieć wspólną definicję budowania obrazu PHP (`x-php`/kotwica YAML) dla `php` i usługi `migrate` pod profilem `tools`; nie trzymamy hasła migratora w stałym procesie PHP.
+- `php` używa aplikacyjnego `DATABASE_URL`; `migrate` nadpisuje `DATABASE_URL` na migratora. Nie potrzebujemy dwóch połączeń Doctrine w codziennej aplikacji.
+- Baza `animalhub_test`, suffix Doctrine w `APP_ENV=test`, ale **konfigurację trzeba zweryfikować** przed użyciem. Testy danych wykonujemy rolą aplikacyjną; migracje testowe rolą migratora.
+- Używamy healthcheck PostgreSQL i `depends_on: service_healthy`. W PostgreSQL 18 wolumen montujemy do `/var/lib/postgresql`, nie historycznego `/var/lib/postgresql/data`.
+- Skrypty `docker-entrypoint-initdb.d` uruchamiają się tylko na **pustym** wolumenie; nie używamy rutynowo `docker compose down -v`. Dla współbieżności potrzebne są dwie niezależne sesje/transakcje; rollback testów przez DAMA nie zastępuje testu konfliktu.
+
+**Stan lokalny:** powyższa konfiguracja jest uzgodnionym celem, ale nie potwierdzono jeszcze jej zastosowania i testu połączenia z PostgreSQL. Nie przedstawiamy RLS jako już zaimplementowanego.
+
+## 8. Kolejne pojęcia i potencjalne obszary — KIERUNEK / OTWARTE
+
+- **`PopulationBatch`:** zbiorcza partia nierozróżnianych osobników jednego gatunku. Nie jest to gatunek, kolonia społeczna ani HousingUnit. W A+ obsługujemy dokładną liczebność i podział bez tworzenia dodatkowych osobników; kontrola transakcji i optimistic locking. Pełny dziennik (`PopulationMovement`) i wydzielanie osobników później.
+- **`Colony`:** planowany osobny model kolonii mrówek/pszczół; struktura kast, liczb przybliżonych i etapów rozwoju. Nie utożsamiamy z partią.
+- **`HousingUnit` i lokalizacje:** terrarium/akwarium/klatka oraz hierarchia Facility/Room/Rack/Position; `Placement` to relacja z historią.
+- **`Origin`/`Parentage` oraz `Reproduction`:** rodzice mogą być nieznani lub zewnętrzni; miot, zniesienie, kokon to różne procesy. `Lineage`, `Genetics` i `Reproduction` wymagają odrębnej analizy granic.
+- **`Husbandry` / `Environment`:** karmienia, wylinki, pomiary osobników i siedliska; nie trzymamy wszystkich pól w `Animal`.
+- **`PublicPresence/PublicSite`:** docelowa publiczna strona Workspace z bezpiecznymi szablonami i jawnie opublikowanymi, ograniczonymi danymi. `Commerce/Listings` odpowiada za oferty, nie za kartotekę Animal; rezerwacja i sprzedaż to osobne procesy.
+- **`Inventory`, `FeedManagement`, `Finance`, `ShelterOperations`, `Notifications`, `TaskPlanning`, `Media`:** kandydaci do modułów/BC zależnie od realnych przypadków użycia. Nie tworzymy ich katalogów teraz.
+- **`Companion`, `Exotic`, `Aquarium`:** ścieżki UI; nie przenosimy pojedynczego modelu `Animal` do trzech osobnych kontekstów tylko ze względu na gatunek.
+
+## 9. Import CSV, komunikaty i AI — PLAN MILESTONE B
+
+1. Najpierw mały deterministyczny import CSV z podglądem, walidacją, mapowaniem i raportem błędów. Katalog gatunków wspomaga dopasowanie, ale nie musi obejmować wszystkich taksonów świata.
+2. Dla dużych plików: RabbitMQ + Messenger, przetwarzanie porcjami w oddzielnych transakcjach, kontrola powtórzeń, bezpieczne retry, statusy zadań, obsługa częściowych sukcesów i anulowania.
+3. Idempotencja **przetworzenia konkretnego wiersza/porcji** jest odrębna od biznesowego wykrywania duplikatów zwierząt pomiędzy plikami. `EntityManager` czyścimy między porcjami, gdy używamy Doctrine ORM.
+4. Worker pobiera kontekst Workspace z wiarygodnego rekordu zadania, **weryfikuje właściwe uprawnienia i stan importu** i ustawia kontekst RLS w każdej transakcji porcji. Nie ufa dowolnemu `workspace_id` z zawartości pliku.
+5. Python/AI otrzymuje tylko ograniczone/sanitizowane próbki danych, proponuje mapowania i synonimy, zwraca ustrukturyzowany wynik z poziomem pewności. **Nie zapisuje bezpośrednio w bazie**; użytkownik zatwierdza decyzję. Ewaluacja poprawności, przypadków odmowy, prompt-injection, opóźnienia i kosztów; żadnych płatnych API bez świadomej decyzji.
+6. Symfony Workflow nie jest wymagane w domenie. Jeżeli proces importu będzie potrzebował formalnej maszyny stanów, rozważymy jawne enumy i reguły przejść albo adapter w Application/Infrastructure.
+
+## 10. Narzędzia, repozytorium i wdrażanie — POTWIERDZONE / PLAN
+
+- Prywatny monorepo GitHub, kod w `apps/backend`, przyszły frontend w osobnym katalogu monorepo.
+- WSL2: repozytorium w `~/projects/animalhub-platform-portfolio` w linuksowym systemie plików, nie pod `/mnt/c`.
+- Docker dev: Nginx + PHP-FPM, bind mount kodu, docelowo użytkownik kontenera zgodny z `APP_UID`/`APP_GID` z `.env`, Composer cache w wolumenie. Dostęp HTTP lokalny przez `127.0.0.1:8080` docelowo.
+- Docelowy `Dockerfile.php`: `php:8.5-fpm-trixie`, `pdo_pgsql`, `intl`, `pcntl`, `zip`; brak `pdo_mysql` po przejściu na PostgreSQL; `amqp` dopiero wraz z RabbitMQ.
+- Repozytorium nie przechowuje haseł: główny `.env` Compose ignorowany, `.env.example` z nazwami pól; `apps/backend/.env` wyłącznie bez prawdziwych sekretów; `vendor`, cache, `node_modules` i pliki lokalne w `.gitignore`/`.dockerignore`.
+- Testy: unit bez bazy; integration/functional z prawdziwym PostgreSQL i rolą aplikacyjną; obowiązkowe testy RLS i później współbieżności. PHPStan, PHP-CS-Fixer, Deptrac, GitHub Actions stopniowo. Rector/mutation testing odłożone.
+- Przed ewentualnym publicznym wdrożeniem: prawdziwe uwierzytelnianie, kopie zapasowe z testem odtwarzania, monitoring/logi, bezpieczne przetwarzanie mediów i importów, polityka prywatności/retencji i odpowiednie uprawnienia. Nie uruchamiamy produkcji na tymczasowym mechanizmie logowania.
+
+## 11. Stan implementacji potwierdzony na 2026-11-23
+
+### Działa / użytkownik potwierdził
+
+- Symfony 8.x w istniejącym kontenerze PHP; ostatni podany wynik PHPUnit: **PHP 8.4.27, PHPUnit 13.4.7**.
+- `GET /api/v1/health` oraz wcześniejszy test healthcheck.
+- `Shared/Domain/Identifier/UuidV7Identifier.php`.
+- `Platform/Workspace/Domain/ValueObject/WorkspaceId.php`.
+- `AnimalManagement/Population/Domain/ValueObject/{AnimalId,SpeciesId}.php`.
+- `AnimalManagement/Population/Domain/Entity/Animal.php` z ID przekazanym w `register()`.
+- `tests/Unit/AnimalManagement/Population/Domain/Entity/AnimalTest.php` oraz `ValueObject/AnimalIdTest.php`; po korekcie namespace użytkownik potwierdził zielony wynik testów.
+- Repo na gałęzi `main`; przed bieżącym commitem raportowano **1 lokalny commit przed `origin/main`** oraz niezacommitowane nowe pliki domenowe i niniejszy dokument.
+
+### Jeszcze niepotwierdzone jako działające
+
+- PHP 8.5, PostgreSQL 18, nowe role, `animalhub_test`, RLS, TransactionManager.
+- Mapowanie Doctrine XML nowej encji, migracje tabel Animal, integracyjne testy zapisu/odczytu.
+- `RegisterAnimalCommand`/`RegisterAnimalHandler`/repozytorium, REST API Animal, Vue UI.
+- Katalog `Species`, COL/GBIF importer, RabbitMQ, Python/AI, Keycloak.
+
+**Najbliższy krok programistyczny:** `RegisterAnimal` (Application) wraz z portem repozytorium i generowania ID, następnie środowisko PostgreSQL + spike Doctrine, autoryzacja Workspace/RLS oraz API. Nie utożsamiamy utworzenia interfejsu repozytorium z działającym zapisem do bazy.
+
+## 12. Otwarte decyzje i moment ich ponownej oceny
+
+- Konkretne mapowanie readonly/VO w Doctrine ORM, XML i DBAL; decyzja o modelu persystencji po spike'u.
+- Szczegóły tymczasowego uwierzytelniania w demo (sesje vs tokeny), późniejsze OIDC/Keycloak, mechanizm wyboru aktywnego Workspace i uprawnienia.
+- Model `Species` przy pierwszej migracji, strategia minimalnych seedów gatunków oraz przyszła granica `SpeciesCatalog`.
+- Dokładne niezmienniki liczebności/pochodzenia `PopulationBatch`, podział w kilku lokalizacjach, wariant ledger, szacunkowa liczebność.
+- Własność i przekazywanie kartotek między Workspace; lokalizacje; granice późniejszych modułów.
+- Docelowa metoda wdrożenia publicznego AnimalHub (po ukończeniu i zabezpieczeniu MVP); **AWS nie jest bieżącym zadaniem**.
+
+## 13. Historia istotnych decyzji
+
+| Data | Decyzja / zmiana |
+|---|---|
+| 2026-11-15–18 | Modularny monolit Symfony, `Population` jako pierwszy BC, `Animal` zamiast `Individual`, Code First i portfolio budowane pionowymi przekrojami |
+| 2026-11-18 | Workspace `PERSONAL`/`ORGANIZATION`, członkostwo, przyszłe PublicPresence/Commerce, granice BC rozstrzygane przypadkami użycia |
+| 2026-11-19–23 | Zmiana docelowego DB **MySQL → PostgreSQL**, kluczy **BIGINT → UUIDv7** i PHP **8.4 → 8.5**; implementacja typowanych VO oraz encji `Animal` |
+| 2026-11-23 | AWS przeniesiony do oddzielnej, odłożonej ścieżki edukacyjnej; Milestone **A → A+ → B**; `PopulationBatch` nie blokuje A |
+| 2026-11-23 | `SpeciesId` i minimalny Species pozostają w `Population`; osobny `SpeciesCatalog` dopiero przy uzasadnionym importerze taksonomicznym (COL XR/GBIF) |
+| 2026-11-23 | PostgreSQL: osobna rola aplikacyjna i migracyjna, osobna usługa Compose `migrate`, przyszły RLS/TransactionManager; nie twierdzimy, że środowisko już zostało uruchomione |
+
+---
+
+**Zasada końcowa:** projektujemy tylko te granice i abstrakcje, które pomagają dostarczać spójne funkcjonalności, zapobiegać utracie danych i pokazywać jakość inżynierską. W razie sprzeczności historycznych ustaleń decyduje najnowsza jawnie zatwierdzona decyzja, a nie starszy szkic.
