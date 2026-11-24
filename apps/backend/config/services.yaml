@@ -24,3 +24,6 @@ services:
 
     App\AnimalManagement\Population\Domain\Repository\AnimalRepository:
         alias: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Repository\DoctrineAnimalRepository
+
+    App\AnimalManagement\Population\Application\Port\AnimalIdGenerator:
+        alias: App\AnimalManagement\Population\Infrastructure\Identifier\SymfonyAnimalIdGenerator
