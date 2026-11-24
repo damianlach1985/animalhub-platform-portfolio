@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<doctrine-mapping
+    xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd"
+>
+    <entity
+        name="App\AnimalManagement\Population\Domain\Entity\Animal"
+        table="animals"
+    >
+        <indexes>
+            <index name="idx_animals_workspace_id" columns="workspace_id"/>
+        </indexes>
+
+        <id name="id" type="animal_id" column="id">
+            <generator strategy="NONE"/>
+        </id>
+
+        <field name="workspaceId" type="workspace_id" column="workspace_id"/>
+        <field name="speciesId" type="species_id" column="species_id"/>
+        <field name="name" type="string" length="255" nullable="true"/>
+    </entity>
+</doctrine-mapping>

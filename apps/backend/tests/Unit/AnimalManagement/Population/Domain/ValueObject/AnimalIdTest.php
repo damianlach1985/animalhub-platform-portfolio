@@ -18,6 +18,7 @@ final class AnimalIdTest extends TestCase
         $animalId = AnimalId::fromString(self::VALID_UUID);
 
         self::assertSame(self::VALID_UUID, $animalId->value());
+        self::assertSame($animalId->value(), (string) $animalId);
     }
 
     public function testRejectsInvalidUuid(): void
