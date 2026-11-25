@@ -33,3 +33,6 @@ services:
 
     App\AnimalManagement\Population\Application\Port\AnimalIdGenerator:
         alias: App\AnimalManagement\Population\Infrastructure\Identifier\SymfonyAnimalIdGenerator
+
+    App\Platform\Workspace\Domain\Repository\WorkspaceRepository:
+        alias: App\Platform\Workspace\Infrastructure\Persistence\Doctrine\Repository\DoctrineWorkspaceRepository
