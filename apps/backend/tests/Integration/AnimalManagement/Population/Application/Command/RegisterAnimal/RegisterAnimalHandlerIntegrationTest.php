@@ -26,15 +26,14 @@ final class RegisterAnimalHandlerIntegrationTest extends KernelTestCase
 
         $connection = $entityManager->getConnection();
 
+        // Chronimy bazę developerską przed zapisem testowym.
         self::assertSame(
             'animalhub_test',
             $connection->fetchOne('SELECT current_database()')
         );
 
-        $handler = new RegisterAnimalHandler(
-            new DoctrineAnimalRepository($entityManager),
-            new SymfonyAnimalIdGenerator(),
-        );
+        // ID generujemy przed utworzeniem komendy.
+        $animalId = (new SymfonyAnimalIdGenerator())->generate();
 
         $workspaceId = WorkspaceId::fromString(
             '019b18a0-17e7-7ae0-8c2e-25caf5a88bb4'
@@ -45,30 +44,46 @@ final class RegisterAnimalHandlerIntegrationTest extends KernelTestCase
         );
 
         $command = new RegisterAnimalCommand(
+            animalId: $animalId,
             workspaceId: $workspaceId,
             speciesId: $speciesId,
             name: 'Azazel',
         );
 
+        $handler = new RegisterAnimalHandler(
+            new DoctrineAnimalRepository($entityManager)
+        );
+
         $connection->beginTransaction();
 
         try {
-            $animalId = $handler($command);
+            // Handler wykonuje logikę i persist().
+            $handler($command);
 
-            // Repository wykonuje persist(),
-            // ale nie wykonuje flush().
+            // Ten test wywołuje handler bez Command Busa,
+            // dlatego flush() wykonujemy ręcznie.
             $entityManager->flush();
             $entityManager->clear();
 
             $animal = $entityManager->find(
                 Animal::class,
-                $animalId,
+                $animalId
             );
 
             self::assertInstanceOf(Animal::class, $animal);
-            self::assertTrue($animal->id()->equals($animalId));
-            self::assertTrue($animal->workspaceId()->equals($workspaceId));
-            self::assertTrue($animal->speciesId()->equals($speciesId));
+
+            self::assertTrue(
+                $animal->id()->equals($animalId)
+            );
+
+            self::assertTrue(
+                $animal->workspaceId()->equals($workspaceId)
+            );
+
+            self::assertTrue(
+                $animal->speciesId()->equals($speciesId)
+            );
+
             self::assertSame('Azazel', $animal->name());
         } finally {
             $entityManager->clear();
