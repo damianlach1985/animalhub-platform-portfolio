@@ -6,12 +6,15 @@ namespace App\Tests\Integration\AnimalManagement\Population\Application\Command\
 
 use App\AnimalManagement\Population\Application\Command\RegisterAnimal\RegisterAnimalCommand;
 use App\AnimalManagement\Population\Domain\Entity\Animal;
+use App\AnimalManagement\Population\Domain\ValueObject\AnimalIdentityId;
+use App\AnimalManagement\Population\Domain\ValueObject\AnimalRecordStatus;
 use App\AnimalManagement\Population\Domain\ValueObject\SpeciesId;
 use App\AnimalManagement\Population\Infrastructure\Identifier\SymfonyAnimalIdGenerator;
 use App\Platform\Workspace\Domain\ValueObject\WorkspaceId;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Uid\Uuid;
 
 final class RegisterAnimalCommandBusTest extends KernelTestCase
 {
@@ -35,6 +38,7 @@ final class RegisterAnimalCommandBusTest extends KernelTestCase
 
         $bus = $container->get(MessageBusInterface::class);
 
+        $identityId = AnimalIdentityId::fromString(Uuid::v7()->toRfc4122());
         $animalId = (new SymfonyAnimalIdGenerator())->generate();
 
         $workspaceId = WorkspaceId::fromString(
@@ -47,6 +51,7 @@ final class RegisterAnimalCommandBusTest extends KernelTestCase
 
         $command = new RegisterAnimalCommand(
             animalId: $animalId,
+            identityId: $identityId,
             workspaceId: $workspaceId,
             speciesId: $speciesId,
             name: 'Azazel',
@@ -83,6 +88,8 @@ final class RegisterAnimalCommandBusTest extends KernelTestCase
                 $animal->speciesId()->equals($speciesId)
             );
 
+            self::assertTrue($animal->identityId()->equals($identityId));
+            self::assertSame(AnimalRecordStatus::ACTIVE, $animal->status());
             self::assertSame('Azazel', $animal->name());
         } finally {
             // Sprzątamy wyłącznie rekord utworzony przez ten test.

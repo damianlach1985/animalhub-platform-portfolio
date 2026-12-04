@@ -19,10 +19,12 @@ final readonly class RegisterAnimalHandler implements CommandHandler
     {
         $animal = Animal::register(
             id: $command->animalId,
+            identityId: $command->identityId,
             workspaceId: $command->workspaceId,
             speciesId: $command->speciesId,
             name: $command->name,
         );
+
 
         $this->animalRepository->save($animal);
     }

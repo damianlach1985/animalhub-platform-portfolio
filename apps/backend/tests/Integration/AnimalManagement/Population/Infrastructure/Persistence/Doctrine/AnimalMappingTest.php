@@ -6,10 +6,13 @@ namespace App\Tests\Integration\AnimalManagement\Population\Infrastructure\Persi
 
 use App\AnimalManagement\Population\Domain\Entity\Animal;
 use App\AnimalManagement\Population\Domain\ValueObject\AnimalId;
+use App\AnimalManagement\Population\Domain\ValueObject\AnimalIdentityId;
+use App\AnimalManagement\Population\Domain\ValueObject\AnimalRecordStatus;
 use App\AnimalManagement\Population\Domain\ValueObject\SpeciesId;
 use App\Platform\Workspace\Domain\ValueObject\WorkspaceId;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Uid\Uuid;
 
 final class AnimalMappingTest extends KernelTestCase
 {
@@ -29,6 +32,7 @@ final class AnimalMappingTest extends KernelTestCase
             $connection->fetchOne('SELECT current_database()')
         );
 
+        $identityId = AnimalIdentityId::fromString(Uuid::v7()->toRfc4122());
         $animalId = AnimalId::fromString(
             '019b18a0-17e7-7ae0-8c2e-25caf5a88bb3'
         );
@@ -46,6 +50,7 @@ final class AnimalMappingTest extends KernelTestCase
         try {
             $animal = Animal::register(
                 id: $animalId,
+                identityId: $identityId,
                 workspaceId: $workspaceId,
                 speciesId: $speciesId,
                 name: 'Azazel',
@@ -79,6 +84,8 @@ final class AnimalMappingTest extends KernelTestCase
                 $loadedAnimal->speciesId()->equals($speciesId)
             );
 
+            self::assertTrue($loadedAnimal->identityId()->equals($identityId));
+            self::assertSame(AnimalRecordStatus::ACTIVE, $loadedAnimal->status());
             self::assertSame('Azazel', $loadedAnimal->name());
 
             self::assertNotSame($animal, $loadedAnimal);

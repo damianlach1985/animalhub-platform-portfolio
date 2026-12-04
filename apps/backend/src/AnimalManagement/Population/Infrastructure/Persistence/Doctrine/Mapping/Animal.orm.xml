@@ -10,15 +10,63 @@
         table="animals"
     >
         <indexes>
-            <index name="idx_animals_workspace_id" columns="workspace_id"/>
+            <index
+                name="idx_animals_workspace_id"
+                columns="workspace_id"
+            />
         </indexes>
+
+        <unique-constraints>
+            <unique-constraint
+                name="uniq_animals_active_identity"
+                columns="identity_id"
+            >
+                <options>
+                    <option name="where">((status)::text = 'active'::text)</option>
+                </options>
+            </unique-constraint>
+
+            <unique-constraint
+                name="uniq_animals_workspace_id_id"
+                columns="workspace_id,id"
+            />
+        </unique-constraints>
 
         <id name="id" type="animal_id" column="id">
             <generator strategy="NONE"/>
         </id>
 
-        <field name="workspaceId" type="workspace_id" column="workspace_id"/>
-        <field name="speciesId" type="species_id" column="species_id"/>
-        <field name="name" type="string" length="255" nullable="true"/>
+        <field
+            name="identityId"
+            type="animal_identity_id"
+            column="identity_id"
+        />
+
+        <field
+            name="workspaceId"
+            type="workspace_id"
+            column="workspace_id"
+        />
+
+        <field
+            name="speciesId"
+            type="species_id"
+            column="species_id"
+        />
+
+        <field
+            name="status"
+            type="string"
+            length="32"
+            column="status"
+            enum-type="App\AnimalManagement\Population\Domain\ValueObject\AnimalRecordStatus"
+        />
+
+        <field
+            name="name"
+            type="string"
+            length="255"
+            nullable="true"
+        />
     </entity>
 </doctrine-mapping>

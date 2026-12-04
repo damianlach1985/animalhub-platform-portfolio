@@ -4,6 +4,7 @@ doctrine:
         profiling_collect_backtrace: '%kernel.debug%'
         types:
             animal_id: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Type\AnimalIdType
+            animal_identity_id: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Type\AnimalIdentityIdType
             species_id: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Type\SpeciesIdType
             workspace_id: App\Platform\Workspace\Infrastructure\Persistence\Doctrine\Type\WorkspaceIdType
 
@@ -31,6 +32,8 @@ when@test:
         dbal:
             # "TEST_TOKEN" is typically set by ParaTest
             dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+            types:
+                animal_identity_id: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Type\AnimalIdentityIdType
 
 when@prod:
     doctrine:

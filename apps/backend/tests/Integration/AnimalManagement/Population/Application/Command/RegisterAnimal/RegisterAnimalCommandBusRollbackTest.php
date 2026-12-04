@@ -6,6 +6,7 @@ namespace App\Tests\Integration\AnimalManagement\Population\Application\Command\
 
 use App\AnimalManagement\Population\Application\Command\RegisterAnimal\RegisterAnimalCommand;
 use App\AnimalManagement\Population\Domain\Entity\Animal;
+use App\AnimalManagement\Population\Domain\ValueObject\AnimalIdentityId;
 use App\AnimalManagement\Population\Domain\ValueObject\SpeciesId;
 use App\AnimalManagement\Population\Infrastructure\Identifier\SymfonyAnimalIdGenerator;
 use App\Platform\Workspace\Domain\ValueObject\WorkspaceId;
@@ -14,6 +15,7 @@ use Doctrine\ORM\Event\PostPersistEventArgs;
 use Doctrine\ORM\Events;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Uid\Uuid;
 
 final class RegisterAnimalCommandBusRollbackTest extends KernelTestCase
 {
@@ -32,10 +34,12 @@ final class RegisterAnimalCommandBusRollbackTest extends KernelTestCase
             $connection->fetchOne('SELECT current_database()')
         );
 
+        $identityId = AnimalIdentityId::fromString(Uuid::v7()->toRfc4122());
         $animalId = (new SymfonyAnimalIdGenerator())->generate();
 
         $command = new RegisterAnimalCommand(
             animalId: $animalId,
+            identityId: $identityId,
             workspaceId: WorkspaceId::fromString(
                 '019b18a0-17e7-7ae0-8c2e-25caf5a88bb4'
             ),
