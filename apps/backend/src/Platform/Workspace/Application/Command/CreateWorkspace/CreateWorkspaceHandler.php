@@ -17,7 +17,7 @@ final readonly class CreateWorkspaceHandler implements CommandHandler
     {
     }
 
-    public function __invoke(CreateWorkspaceCommand $command): void
+    public function __invoke(CreateWorkspaceCommand $command): Workspace
     {
         $workspace = Workspace::create(
             id: $command->workspaceId,
@@ -26,5 +26,7 @@ final readonly class CreateWorkspaceHandler implements CommandHandler
         );
 
         $this->workspaceRepository->save($workspace);
+
+        return $workspace;
     }
 }

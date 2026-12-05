@@ -160,6 +160,14 @@ Import/aktualizacja katalogu musi obsługiwać limity rozmiaru, błędne rekordy
 - Docelowo provider OIDC, możliwy **Keycloak** i SSO dla kilku produktów. **Nie blokuje pierwszego lokalnego demo**; tymczasowe uwierzytelnianie nie jest przeznaczone do publicznej produkcji. Zewnętrzną tożsamość kojarzymy poprzez `issuer + subject`, nie sam email; wewnętrzny User zachowuje własne ID.
 - Uprawnienia API nie wynikają automatycznie z roli PostgreSQL/RLS; potrzebne są reguły dostępu do operacji. API zasobu obcego może zwrócić 404 dla nieujawniania istnienia; nie stosujemy 404 bezrefleksyjnie do każdego błędu autoryzacji.
 
+### Bieżący stan izolacji tenantów w API
+
+- Symfony Security uwierzytelnia lokalne konto przez sesję. Sesja identyfikuje użytkownika, a każdy POST i GET zwierzęcia pobiera bieżącą rolę z `memberships` dla pary `(workspace_id, user_id)`. Zmiana roli lub usunięcie członkostwa działa od następnego żądania z tym samym ciasteczkiem.
+- Rejestracja wymaga roli OWNER albo EDITOR oraz sesyjnego tokenu CSRF w nagłówku `X-CSRF-Token`. Logowanie ma osobny token CSRF. Odczyt jest dostępny dla OWNER, EDITOR i VIEWER, a zapytanie do `animals` zawiera oba identyfikatory, `workspace_id` i `id`.
+- API zwraca `401` bez uwierzytelnienia, `404` dla niedostępnego workspace’u lub zwierzęcia i `403` dla VIEWER przy rejestracji oraz dla uprawnionego użytkownika próbującego zapisu bez ważnego tokenu CSRF.
+- Messenger zapisuje nowy workspace i członkostwo OWNER w jednej transakcji. Migracja `Version20261204173025` tworzy `users` i `memberships` z kluczami obcymi oraz kluczem głównym `(workspace_id, user_id)`. Istniejące workspace’y zachowują dotychczasowe dane, a dostęp przez API wymaga jawnego członkostwa.
+- Obecna granica izolacji jest egzekwowana w aplikacji. Sprawdzenie członkostwa i następująca po nim operacja na zwierzęciu są osobnymi krokami. Osobny etap obejmuje polityki PostgreSQL RLS i ustawianie kontekstu workspace’u w transakcji, ochronę ścieżek poza HTTP oraz zarządzanie członkostwem i dostępem do starszych workspace’ów.
+
 ### PostgreSQL: role, migracje i testy — DECYZJA
 
 - **`animalhub_migrator`:** właściciel schematu i tabel; migracje jako osobny krótko żyjący proces.
