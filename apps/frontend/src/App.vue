@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ApiError, listWorkspaces, login, readAnimal, registerAnimal, type AnimalDetails, type Workspace } from './api'
+import { ApiError, createWorkspace, listWorkspaces, login, readAnimal, registerAnimal, type AnimalDetails, type Workspace } from './api'
 
 const speciesId = import.meta.env.VITE_SPECIES_ID?.trim() ?? ''
 const uuidV7 = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
@@ -12,6 +12,7 @@ const selectedWorkspaceId = ref('')
 const email = ref('')
 const password = ref('')
 const name = ref('')
+const workspaceName = ref('')
 const signedIn = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -38,17 +39,20 @@ async function submitLogin() {
   }
 }
 
-async function loadWorkspaces() {
+async function loadWorkspaces(failureMessage = 'Nie udało się pobrać workspace’ów.') {
   workspaces.value = null
-  selectedWorkspaceId.value = ''
   try {
-    workspaces.value = await listWorkspaces()
+    const list = await listWorkspaces()
+    workspaces.value = list
+    if (!list.some(workspace => workspace.id === selectedWorkspaceId.value)) {
+      selectedWorkspaceId.value = ''
+    }
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) {
       signedIn.value = false
       error.value = 'Sesja wygasła. Zaloguj się ponownie.'
     } else {
-      error.value = 'Nie udało się pobrać workspace’ów.'
+      error.value = failureMessage
     }
   }
 }
@@ -58,6 +62,30 @@ async function retryWorkspaces() {
   error.value = ''
   await loadWorkspaces()
   busy.value = false
+}
+
+async function submitWorkspace() {
+  const workspace = workspaceName.value.trim()
+  if (!workspace || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const created = await createWorkspace(workspace)
+    workspaceName.value = ''
+    selectedWorkspaceId.value = created.id
+    await loadWorkspaces('Workspace utworzono, ale nie udało się odświeżyć listy.')
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      signedIn.value = false
+      error.value = 'Sesja wygasła. Zaloguj się ponownie, aby utworzyć workspace.'
+    } else if (failure instanceof ApiError && failure.status < 500) {
+      error.value = 'API odrzuciło utworzenie workspace’u. Sprawdź nazwę i spróbuj ponownie.'
+    } else {
+      error.value = 'Nie udało się potwierdzić utworzenia workspace’u.'
+    }
+  } finally {
+    busy.value = false
+  }
 }
 
 async function submitAnimal() {
@@ -148,7 +176,14 @@ function addAnother() {
         </button>
       </template>
       <template v-else>
-        <h1>Dodaj zwierzę</h1>
+        <h1>Workspace’y</h1>
+        <form class="workspace-form" @submit.prevent="submitWorkspace">
+          <label>Nazwa workspace’u
+            <input v-model="workspaceName" :disabled="busy" required>
+          </label>
+          <button :disabled="busy || !workspaceName.trim()">Utwórz workspace</button>
+        </form>
+        <h2>Dodaj zwierzę</h2>
         <p v-if="workspaces === null && busy" role="status">Pobieranie workspace’ów…</p>
         <button v-else-if="workspaces === null" type="button" @click="retryWorkspaces">
           Pobierz workspace’y ponownie
@@ -196,6 +231,8 @@ main { max-width: 32rem; margin: 0 auto; padding: 3rem 1rem; }
 h1 { margin: 0 0 1.25rem; line-height: 1.15; font-size: clamp(1.65rem, 6vw, 2rem); }
 form, label, .field, dl { display: grid; gap: .55rem; }
 form, dl { gap: 1rem; }
+.workspace-form { padding-bottom: 1.5rem; border-bottom: 1px solid #cbded4; }
+h2 { font-size: 1.25rem; }
 label, dt { font-weight: 650; }
 input, select, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
 input, select { min-width: 0; border: 1px solid #83998f; }

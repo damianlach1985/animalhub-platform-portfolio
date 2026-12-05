@@ -46,6 +46,12 @@ export async function login(email: string, password: string): Promise<void> {
   if (response.status !== 204) throw new ApiError(response.status)
 }
 
+export async function createWorkspace(name: string): Promise<Pick<Workspace, 'id'>> {
+  const response = await post('/api/v1/workspaces', { name, type: 'personal' }, 'write')
+  if (response.status !== 201) throw new ApiError(response.status)
+  return response.json()
+}
+
 export async function registerAnimal(workspaceId: string, speciesId: string, name: string | null): Promise<Response> {
   const response = await post(
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/animals`,
