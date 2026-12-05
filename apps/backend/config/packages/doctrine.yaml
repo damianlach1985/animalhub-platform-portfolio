@@ -20,6 +20,11 @@ doctrine:
                 is_bundle: false
                 dir: '%kernel.project_dir%/src/AnimalManagement/Population/Infrastructure/Persistence/Doctrine/Mapping'
                 prefix: 'App\AnimalManagement\Population\Domain\Entity'
+            Identity:
+                type: xml
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Platform/Identity/Infrastructure/Persistence/Doctrine/Mapping'
+                prefix: 'App\Platform\Identity\Infrastructure\Security'
             Workspace:
                 type: xml
                 is_bundle: false
