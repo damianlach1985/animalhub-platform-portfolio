@@ -16,17 +16,16 @@ utwórz go przez API. W kliencie HTTP z obsługą ciasteczek użyj adresu
    do `POST /api/v1/login` z JSON-em zawierającym `email` i `password`.
 2. W tej samej sesji pobierz token przez `GET /api/v1/csrf/write`. Wyślij go
    jako `X-CSRF-Token` do `POST /api/v1/workspaces` z JSON-em
-   `{"name":"Demo AnimalHub","type":"personal"}`. Skopiuj `id` z odpowiedzi 201.
+   `{"name":"Demo AnimalHub","type":"personal"}`. Workspace pojawi się na liście po zalogowaniu.
 
 ```sh
 cd apps/frontend
 cp .env.example .env.local
 ```
 
-W `.env.local` wpisz identyfikator workspace’u jako `VITE_WORKSPACE_ID`.
-`VITE_SPECIES_ID` ma już przykładową wartość UUIDv7 z testu backendu. Zmień ją,
-jeśli demo ma używać innego identyfikatora gatunku. Obie wartości są dostępne
-w kodzie frontendu. Dane logowania podaj w formularzu.
+`VITE_SPECIES_ID` w `.env.local` ma już przykładową wartość UUIDv7 z testu
+backendu. Zmień ją, jeśli demo ma używać innego identyfikatora gatunku. Dane
+logowania podaj w formularzu, a workspace wybierz z listy dostępnej po zalogowaniu.
 
 ```sh
 npm ci

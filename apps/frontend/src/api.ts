@@ -1,3 +1,15 @@
+export interface Workspace {
+  id: string
+  name: string
+  type: 'personal' | 'organization'
+  role: 'OWNER' | 'EDITOR' | 'VIEWER'
+}
+
+export async function listWorkspaces(): Promise<Workspace[]> {
+  const response = await request('/api/v1/workspaces')
+  return response.json()
+}
+
 export interface AnimalDetails {
   id: string
   name: string | null

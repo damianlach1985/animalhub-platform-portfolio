@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ApiError, login, readAnimal, registerAnimal, type AnimalDetails } from './api'
+import { ApiError, listWorkspaces, login, readAnimal, registerAnimal, type AnimalDetails, type Workspace } from './api'
 
-const workspaceId = import.meta.env.VITE_WORKSPACE_ID?.trim() ?? ''
 const speciesId = import.meta.env.VITE_SPECIES_ID?.trim() ?? ''
 const uuidV7 = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
-const configured = uuidV7.test(workspaceId) && uuidV7.test(speciesId)
+const configured = uuidV7.test(speciesId)
+
+const workspaces = ref<Workspace[] | null>(null)
+const selectedWorkspaceId = ref('')
 
 const email = ref('')
 const password = ref('')
@@ -18,12 +20,14 @@ const location = ref('')
 const savedWithoutLocation = ref(false)
 
 async function submitLogin() {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {
     await login(email.value, password.value)
     signedIn.value = true
-    if (location.value) await loadDetails()
+    await loadWorkspaces()
+    if (signedIn.value && location.value) await loadDetails()
   } catch (failure) {
     error.value = failure instanceof ApiError && failure.status === 401
       ? 'Logowanie nie powiodło się. Sprawdź adres e-mail i hasło.'
@@ -34,8 +38,31 @@ async function submitLogin() {
   }
 }
 
+async function loadWorkspaces() {
+  workspaces.value = null
+  selectedWorkspaceId.value = ''
+  try {
+    workspaces.value = await listWorkspaces()
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      signedIn.value = false
+      error.value = 'Sesja wygasła. Zaloguj się ponownie.'
+    } else {
+      error.value = 'Nie udało się pobrać workspace’ów.'
+    }
+  }
+}
+
+async function retryWorkspaces() {
+  busy.value = true
+  error.value = ''
+  await loadWorkspaces()
+  busy.value = false
+}
+
 async function submitAnimal() {
-  if (!configured || busy.value) return
+  const workspaceId = selectedWorkspaceId.value
+  if (!workspaceId || !configured || busy.value) return
   busy.value = true
   error.value = ''
   try {
@@ -52,7 +79,7 @@ async function submitAnimal() {
       signedIn.value = false
       error.value = 'Sesja wygasła. Zaloguj się ponownie, aby zapisać zwierzę.'
     } else if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
-      error.value = 'Zapis odrzucony. Sprawdź dostęp do skonfigurowanego workspace’u.'
+      error.value = 'Zapis odrzucony. Sprawdź dostęp do wybranego workspace’u.'
     } else {
       error.value = 'Nie udało się potwierdzić zapisu zwierzęcia.'
     }
@@ -85,6 +112,7 @@ function addAnother() {
   details.value = undefined
   location.value = ''
   name.value = ''
+  if (workspaces.value === null) error.value = 'Nie udało się pobrać workspace’ów.'
 }
 </script>
 
@@ -121,14 +149,26 @@ function addAnother() {
       </template>
       <template v-else>
         <h1>Dodaj zwierzę</h1>
-        <p v-if="!configured">
-          Ustaw VITE_WORKSPACE_ID i VITE_SPECIES_ID w pliku .env.local.
-        </p>
-        <form @submit.prevent="submitAnimal">
+        <p v-if="workspaces === null && busy" role="status">Pobieranie workspace’ów…</p>
+        <button v-else-if="workspaces === null" type="button" @click="retryWorkspaces">
+          Pobierz workspace’y ponownie
+        </button>
+        <p v-else-if="workspaces.length === 0" role="status">Nie masz jeszcze dostępu do żadnego workspace’u.</p>
+        <form v-else @submit.prevent="submitAnimal">
+          <div class="field">
+            <label for="workspace">Workspace</label>
+            <select id="workspace" v-model="selectedWorkspaceId" :disabled="busy" required>
+              <option value="" disabled>Wybierz workspace</option>
+              <option v-for="workspace in workspaces" :key="workspace.id" :value="workspace.id">
+                {{ workspace.name }} ({{ workspace.role }})
+              </option>
+            </select>
+          </div>
+          <p v-if="!configured">Ustaw VITE_SPECIES_ID w pliku .env.local.</p>
           <label>Nazwa <span class="hint">(opcjonalnie)</span>
             <input v-model="name" maxlength="255">
           </label>
-          <button :disabled="busy || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
+          <button :disabled="busy || !selectedWorkspaceId || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
         </form>
       </template>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -154,11 +194,11 @@ main { max-width: 32rem; margin: 0 auto; padding: 3rem 1rem; }
   box-shadow: 0 1rem 2rem #172e280d;
 }
 h1 { margin: 0 0 1.25rem; line-height: 1.15; font-size: clamp(1.65rem, 6vw, 2rem); }
-form, label, dl { display: grid; gap: .55rem; }
+form, label, .field, dl { display: grid; gap: .55rem; }
 form, dl { gap: 1rem; }
 label, dt { font-weight: 650; }
-input, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
-input { min-width: 0; border: 1px solid #83998f; }
+input, select, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
+input, select { min-width: 0; border: 1px solid #83998f; }
 button { color: white; background: #175441; border: 0; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 3px solid #1877a3; outline-offset: 3px; }

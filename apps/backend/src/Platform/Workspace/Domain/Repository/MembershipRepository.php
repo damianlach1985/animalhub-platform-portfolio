@@ -12,5 +12,8 @@ interface MembershipRepository
 {
     public function save(Membership $membership): void;
 
+    /** @return list<array{id: string, name: string, type: string, role: string}> */
+    public function workspacesForUser(string $userId): array;
+
     public function roleFor(WorkspaceId $workspaceId, string $userId): ?MembershipRole;
 }

@@ -26,6 +26,36 @@ final class AnimalFlowTest extends WebTestCase
     /** @var list<string> */
     private array $workspaceIds = [];
 
+    public function testWorkspaceListUsesOnlyCurrentUsersMemberships(): void
+    {
+        $client = static::createClient();
+        $owner = $this->createUser();
+        $viewer = $this->createUser();
+
+        $client->request('GET', '/api/v1/workspaces');
+        self::assertResponseStatusCodeSame(401);
+
+        $csrf = $this->login($client, $owner);
+        $visibleId = $this->createWorkspace($client, $csrf);
+        $this->createWorkspace($client, $csrf);
+
+        $client->restart();
+        $this->login($client, $viewer);
+        $client->request('GET', '/api/v1/workspaces');
+        self::assertResponseIsSuccessful();
+        self::assertSame([], $this->responseData($client));
+
+        $this->grantMembership($visibleId, $viewer, MembershipRole::VIEWER);
+        $client->request('GET', '/api/v1/workspaces');
+        self::assertResponseIsSuccessful();
+        self::assertSame([[
+            'id' => $visibleId,
+            'name' => 'Animal test workspace',
+            'type' => 'personal',
+            'role' => 'VIEWER',
+        ]], $this->responseData($client));
+    }
+
     public function testOwnerLogsInCreatesWorkspaceRegistersAndReadsAnimal(): void
     {
         $client = static::createClient();

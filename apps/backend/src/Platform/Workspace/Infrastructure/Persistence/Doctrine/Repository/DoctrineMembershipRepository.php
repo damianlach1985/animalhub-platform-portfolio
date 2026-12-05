@@ -21,6 +21,18 @@ final readonly class DoctrineMembershipRepository implements MembershipRepositor
         $this->entityManager->persist($membership);
     }
 
+    public function workspacesForUser(string $userId): array
+    {
+        return $this->entityManager->getConnection()->fetchAllAssociative(
+            'SELECT w.id, w.name, w.type, m.role
+             FROM memberships m
+             INNER JOIN workspaces w ON w.id = m.workspace_id
+             WHERE m.user_id = :user
+             ORDER BY w.name, w.id',
+            ['user' => $userId],
+        );
+    }
+
     public function roleFor(WorkspaceId $workspaceId, string $userId): ?MembershipRole
     {
         $role = $this->entityManager->getConnection()->fetchOne(
