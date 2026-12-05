@@ -1,0 +1,54 @@
+export interface AnimalDetails {
+  id: string
+  name: string | null
+  status: string
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`)
+  }
+}
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, { ...init, credentials: 'same-origin' })
+  if (!response.ok) throw new ApiError(response.status)
+  return response
+}
+
+async function post(path: string, body: object, csrfPurpose: 'login' | 'write') {
+  const tokenResponse = await request(`/api/v1/csrf/${csrfPurpose}`)
+  const { csrfToken } = await tokenResponse.json()
+  return request(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function login(email: string, password: string): Promise<void> {
+  const response = await post('/api/v1/login', { email, password }, 'login')
+  if (response.status !== 204) throw new ApiError(response.status)
+}
+
+export async function registerAnimal(workspaceId: string, speciesId: string, name: string | null): Promise<Response> {
+  const response = await post(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/animals`,
+    { speciesId, name },
+    'write',
+  )
+  if (response.status !== 201) throw new ApiError(response.status)
+  return response
+}
+
+export async function readAnimal(location: string): Promise<AnimalDetails> {
+  const url = new URL(location, window.location.origin)
+  if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/v1/workspaces/')) {
+    throw new Error('Invalid animal Location')
+  }
+  const response = await request(url.pathname + url.search)
+  return response.json()
+}

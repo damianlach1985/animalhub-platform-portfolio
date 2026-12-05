@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { ApiError, login, readAnimal, registerAnimal, type AnimalDetails } from './api'
+
+const workspaceId = import.meta.env.VITE_WORKSPACE_ID?.trim() ?? ''
+const speciesId = import.meta.env.VITE_SPECIES_ID?.trim() ?? ''
+const uuidV7 = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
+const configured = uuidV7.test(workspaceId) && uuidV7.test(speciesId)
+
+const email = ref('')
+const password = ref('')
+const name = ref('')
+const signedIn = ref(false)
+const busy = ref(false)
+const error = ref('')
+const details = ref<AnimalDetails>()
+const location = ref('')
+const savedWithoutLocation = ref(false)
+
+async function submitLogin() {
+  busy.value = true
+  error.value = ''
+  try {
+    await login(email.value, password.value)
+    signedIn.value = true
+    if (location.value) await loadDetails()
+  } catch (failure) {
+    error.value = failure instanceof ApiError && failure.status === 401
+      ? 'Logowanie nie powiodło się. Sprawdź adres e-mail i hasło.'
+      : 'Nie udało się zalogować. Spróbuj ponownie.'
+  } finally {
+    busy.value = false
+    password.value = ''
+  }
+}
+
+async function submitAnimal() {
+  if (!configured || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const response = await registerAnimal(workspaceId, speciesId, name.value.trim() || null)
+    location.value = response.headers.get('Location') ?? ''
+    if (!location.value) {
+      savedWithoutLocation.value = true
+      error.value = 'Zwierzę zapisano, ale odpowiedź nie zawiera adresu szczegółów.'
+      return
+    }
+    await loadDetails()
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      signedIn.value = false
+      error.value = 'Sesja wygasła. Zaloguj się ponownie, aby zapisać zwierzę.'
+    } else if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
+      error.value = 'Zapis odrzucony. Sprawdź dostęp do skonfigurowanego workspace’u.'
+    } else {
+      error.value = 'Nie udało się potwierdzić zapisu zwierzęcia.'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function loadDetails() {
+  try {
+    details.value = await readAnimal(location.value)
+    error.value = ''
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 401) {
+      signedIn.value = false
+      error.value = 'Zwierzę zapisano. Zaloguj się ponownie, aby zobaczyć szczegóły.'
+    } else {
+      error.value = 'Zwierzę zapisano, ale nie udało się pobrać szczegółów.'
+    }
+  }
+}
+
+async function retryDetails() {
+  busy.value = true
+  await loadDetails()
+  busy.value = false
+}
+
+function addAnother() {
+  details.value = undefined
+  location.value = ''
+  name.value = ''
+}
+</script>
+
+<template>
+  <main>
+    <header class="brand">AnimalHub</header>
+    <section class="panel" :aria-busy="busy">
+      <template v-if="!signedIn">
+        <h1>Zaloguj się</h1>
+        <form @submit.prevent="submitLogin">
+          <label>Adres e-mail
+            <input v-model="email" type="email" autocomplete="username" required>
+          </label>
+          <label>Hasło
+            <input v-model="password" type="password" autocomplete="current-password" required>
+          </label>
+          <button :disabled="busy">{{ busy ? 'Logowanie…' : 'Zaloguj się' }}</button>
+        </form>
+      </template>
+      <template v-else-if="details">
+        <h1>Szczegóły zwierzęcia</h1>
+        <dl>
+          <div><dt>Nazwa</dt><dd>{{ details.name ?? 'Bez nazwy' }}</dd></div>
+          <div><dt>Status</dt><dd><span class="status">{{ details.status }}</span></dd></div>
+          <div><dt>Identyfikator</dt><dd class="identifier">{{ details.id }}</dd></div>
+        </dl>
+        <button type="button" @click="addAnother">Dodaj kolejne zwierzę</button>
+      </template>
+      <template v-else-if="location || savedWithoutLocation">
+        <h1>Szczegóły zwierzęcia</h1>
+        <button v-if="location" type="button" :disabled="busy" @click="retryDetails">
+          {{ busy ? 'Pobieranie…' : 'Pobierz szczegóły ponownie' }}
+        </button>
+      </template>
+      <template v-else>
+        <h1>Dodaj zwierzę</h1>
+        <p v-if="!configured">
+          Ustaw VITE_WORKSPACE_ID i VITE_SPECIES_ID w pliku .env.local.
+        </p>
+        <form @submit.prevent="submitAnimal">
+          <label>Nazwa <span class="hint">(opcjonalnie)</span>
+            <input v-model="name" maxlength="255">
+          </label>
+          <button :disabled="busy || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
+        </form>
+      </template>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+    </section>
+  </main>
+</template>
+
+<style>
+:root {
+  font-family: system-ui, sans-serif;
+  color: #172e28;
+  background: #eaf3ef;
+  line-height: 1.5;
+}
+body { margin: 0; }
+main { max-width: 32rem; margin: 0 auto; padding: 3rem 1rem; }
+.brand { font-size: 1.4rem; font-weight: 750; margin-bottom: 1rem; }
+.panel {
+  background: #fff;
+  border: 1px solid #cbded4;
+  border-radius: 1.25rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  box-shadow: 0 1rem 2rem #172e280d;
+}
+h1 { margin: 0 0 1.25rem; line-height: 1.15; font-size: clamp(1.65rem, 6vw, 2rem); }
+form, label, dl { display: grid; gap: .55rem; }
+form, dl { gap: 1rem; }
+label, dt { font-weight: 650; }
+input, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
+input { min-width: 0; border: 1px solid #83998f; }
+button { color: white; background: #175441; border: 0; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid #1877a3; outline-offset: 3px; }
+.hint { color: #4a6057; font-weight: 400; }
+.error { background: #fcebe7; color: #89250e; border-radius: .6rem; padding: .75rem; }
+dd { margin: .2rem 0 0; }
+.identifier { overflow-wrap: anywhere; }
+.status { background: #ddf1e7; color: #124a38; border-radius: .4rem; padding: .15rem .45rem; }
+</style>
