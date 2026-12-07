@@ -86,6 +86,35 @@ final readonly class AnimalController
         );
     }
 
+    #[Route('', name: 'api_list_animals', methods: ['GET'])]
+    public function list(
+        string $workspaceId,
+        Request $request,
+        #[CurrentUser] User $user,
+        DoctrineAnimalRepository $animals,
+    ): JsonResponse {
+        $workspace = $this->readableWorkspace($workspaceId, $user);
+        if (null === $workspace) {
+            return new JsonResponse(['error' => 'Workspace not found.'], 404);
+        }
+
+        $pageSize = 20;
+        $page = $request->query->filter('page', 1, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, $pageSize) - 1],
+            'flags' => FILTER_NULL_ON_FAILURE,
+        ]);
+        if (null === $page) {
+            return new JsonResponse(['error' => 'Invalid page.'], 400);
+        }
+
+        $items = $animals->listInWorkspace($workspace, $pageSize + 1, ($page - 1) * $pageSize);
+
+        return new JsonResponse([
+            'items' => array_slice($items, 0, $pageSize),
+            'nextPage' => count($items) > $pageSize ? $page + 1 : null,
+        ], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
     #[Route('/{animalId}', name: 'api_get_animal', methods: ['GET'])]
     public function get(
         string $workspaceId,
@@ -93,13 +122,8 @@ final readonly class AnimalController
         #[CurrentUser] User $user,
         DoctrineAnimalRepository $animals,
     ): JsonResponse {
-        try {
-            $workspace = WorkspaceId::fromString($workspaceId);
-        } catch (\InvalidArgumentException) {
-            return new JsonResponse(['error' => 'Workspace not found.'], 404);
-        }
-
-        if (null === $this->memberships->roleFor($workspace, $user->id())) {
+        $workspace = $this->readableWorkspace($workspaceId, $user);
+        if (null === $workspace) {
             return new JsonResponse(['error' => 'Workspace not found.'], 404);
         }
 
@@ -122,5 +146,16 @@ final readonly class AnimalController
             'status' => $animal->status()->value,
             'name' => $animal->name(),
         ]);
+    }
+
+    private function readableWorkspace(string $workspaceId, User $user): ?WorkspaceId
+    {
+        try {
+            $workspace = WorkspaceId::fromString($workspaceId);
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
+
+        return null === $this->memberships->roleFor($workspace, $user->id()) ? null : $workspace;
     }
 }

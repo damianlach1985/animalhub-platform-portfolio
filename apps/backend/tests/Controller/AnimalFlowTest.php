@@ -151,6 +151,56 @@ final class AnimalFlowTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
+    public function testViewerListsOnlyAnimalsFromTheRequestedWorkspace(): void
+    {
+        $client = static::createClient();
+        $owner = $this->createUser();
+        $viewer = $this->createUser();
+        $csrf = $this->login($client, $owner);
+
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $otherId = $this->createWorkspace($client, $csrf);
+        $inaccessibleId = $this->createWorkspace($client, $csrf);
+        $expected = [];
+        for ($i = 0; $i < 21; ++$i) {
+            $this->register($client, $workspaceId, $csrf);
+            $expected[] = [
+                'id' => $this->responseData($client)['id'],
+                'name' => 'Azazel',
+                'speciesId' => self::SPECIES_ID,
+                'status' => 'active',
+            ];
+        }
+        usort($expected, static fn (array $a, array $b): int => strcmp($b['id'], $a['id']));
+        $this->register($client, $otherId, $csrf);
+        $otherAnimalId = $this->responseData($client)['id'];
+
+        $this->grantMembership($workspaceId, $viewer, MembershipRole::VIEWER);
+        $this->grantMembership($otherId, $viewer, MembershipRole::VIEWER);
+        $client->restart();
+        $client->request('GET', $this->animalsPath($workspaceId));
+        self::assertResponseStatusCodeSame(401);
+
+        $this->login($client, $viewer);
+        $client->request('GET', $this->animalsPath($inaccessibleId));
+        self::assertResponseStatusCodeSame(404);
+
+        $client->request('GET', $this->animalsPath($workspaceId));
+        self::assertResponseIsSuccessful();
+        self::assertSame(['items' => array_slice($expected, 0, 20), 'nextPage' => 2], $this->responseData($client));
+
+        $client->request('GET', $this->animalsPath($workspaceId).'?page=2');
+        self::assertResponseIsSuccessful();
+        self::assertSame(['items' => array_slice($expected, 20), 'nextPage' => null], $this->responseData($client));
+
+        $client->request('GET', $this->animalsPath($otherId));
+        self::assertResponseIsSuccessful();
+        self::assertSame([$otherAnimalId], array_column($this->responseData($client)['items'], 'id'));
+
+        $client->request('GET', $this->animalsPath($workspaceId).'?page=0');
+        self::assertResponseStatusCodeSame(400);
+    }
+
     public function testRoleChangesTakeEffectInTheSameSession(): void
     {
         $client = static::createClient();

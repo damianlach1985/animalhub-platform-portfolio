@@ -52,9 +52,27 @@ export async function createWorkspace(name: string): Promise<Pick<Workspace, 'id
   return response.json()
 }
 
+interface AnimalPage {
+  items: (AnimalDetails & { speciesId: string })[]
+  nextPage: number | null
+}
+
+function animalsPath(workspaceId: string): string {
+  return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/animals`
+}
+
+export async function listAnimals(workspaceId: string, page: number, signal: AbortSignal): Promise<AnimalPage> {
+  const response = await request(`${animalsPath(workspaceId)}?page=${page}`, { signal })
+  return response.json()
+}
+
+export function animalDetailsPath(workspaceId: string, animalId: string): string {
+  return `${animalsPath(workspaceId)}/${encodeURIComponent(animalId)}`
+}
+
 export async function registerAnimal(workspaceId: string, speciesId: string, name: string | null): Promise<Response> {
   const response = await post(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/animals`,
+    animalsPath(workspaceId),
     { speciesId, name },
     'write',
   )

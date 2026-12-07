@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ApiError, createWorkspace, listWorkspaces, login, readAnimal, registerAnimal, type AnimalDetails, type Workspace } from './api'
+import { ref, watch } from 'vue'
+import {
+  animalDetailsPath, ApiError, createWorkspace, listAnimals, listWorkspaces, login,
+  readAnimal, registerAnimal, type AnimalDetails, type Workspace,
+} from './api'
 
 const speciesId = import.meta.env.VITE_SPECIES_ID?.trim() ?? ''
 const uuidV7 = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
@@ -19,6 +22,57 @@ const error = ref('')
 const details = ref<AnimalDetails>()
 const location = ref('')
 const savedWithoutLocation = ref(false)
+
+const animals = ref<AnimalDetails[]>([])
+const animalPage = ref(1)
+const nextAnimalPage = ref<number | null>(null)
+const animalsLoading = ref(false)
+const animalsError = ref('')
+let animalListRequest: AbortController | undefined
+
+watch([selectedWorkspaceId, signedIn], ([workspaceId, authenticated]) => {
+  animalListRequest?.abort()
+  animals.value = []
+  animalPage.value = 1
+  nextAnimalPage.value = null
+  animalsLoading.value = false
+  animalsError.value = ''
+  if (workspaceId && authenticated) void loadAnimals(workspaceId)
+}, { flush: 'sync' })
+
+async function loadAnimals(workspaceId: string, page = 1) {
+  animalListRequest?.abort()
+  const controller = new AbortController()
+  animalListRequest = controller
+  animalsLoading.value = true
+  animalsError.value = ''
+  try {
+    const result = await listAnimals(workspaceId, page, controller.signal)
+    if (controller.signal.aborted) return
+    animals.value = result.items
+    nextAnimalPage.value = result.nextPage
+    animalPage.value = page
+  } catch (failure) {
+    if (controller.signal.aborted) return
+    if (failure instanceof ApiError && failure.status === 401) {
+      signedIn.value = false
+      error.value = 'Sesja wygasła. Zaloguj się ponownie.'
+    } else {
+      animalsError.value = 'Nie udało się pobrać zwierząt.'
+    }
+  } finally {
+    if (animalListRequest === controller && !controller.signal.aborted) {
+      animalListRequest = undefined
+      animalsLoading.value = false
+    }
+  }
+}
+
+async function openAnimal(animalId: string) {
+  if (busy.value || !selectedWorkspaceId.value) return
+  location.value = animalDetailsPath(selectedWorkspaceId.value, animalId)
+  await retryDetails()
+}
 
 async function submitLogin() {
   if (busy.value) return
@@ -95,6 +149,7 @@ async function submitAnimal() {
   error.value = ''
   try {
     const response = await registerAnimal(workspaceId, speciesId, name.value.trim() || null)
+    void loadAnimals(workspaceId)
     location.value = response.headers.get('Location') ?? ''
     if (!location.value) {
       savedWithoutLocation.value = true
@@ -123,9 +178,9 @@ async function loadDetails() {
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) {
       signedIn.value = false
-      error.value = 'Zwierzę zapisano. Zaloguj się ponownie, aby zobaczyć szczegóły.'
+      error.value = 'Sesja wygasła. Zaloguj się ponownie, aby zobaczyć szczegóły.'
     } else {
-      error.value = 'Zwierzę zapisano, ale nie udało się pobrać szczegółów.'
+      error.value = 'Nie udało się pobrać szczegółów zwierzęcia.'
     }
   }
 }
@@ -139,8 +194,9 @@ async function retryDetails() {
 function addAnother() {
   details.value = undefined
   location.value = ''
+  savedWithoutLocation.value = false
   name.value = ''
-  if (workspaces.value === null) error.value = 'Nie udało się pobrać workspace’ów.'
+  error.value = workspaces.value === null ? 'Nie udało się pobrać workspace’ów.' : ''
 }
 </script>
 
@@ -167,10 +223,11 @@ function addAnother() {
           <div><dt>Status</dt><dd><span class="status">{{ details.status }}</span></dd></div>
           <div><dt>Identyfikator</dt><dd class="identifier">{{ details.id }}</dd></div>
         </dl>
-        <button type="button" @click="addAnother">Dodaj kolejne zwierzę</button>
+        <button type="button" @click="addAnother">Wróć do listy</button>
       </template>
       <template v-else-if="location || savedWithoutLocation">
         <h1>Szczegóły zwierzęcia</h1>
+        <button type="button" class="back" :disabled="busy" @click="addAnother">Wróć do listy</button>
         <button v-if="location" type="button" :disabled="busy" @click="retryDetails">
           {{ busy ? 'Pobieranie…' : 'Pobierz szczegóły ponownie' }}
         </button>
@@ -189,7 +246,7 @@ function addAnother() {
           Pobierz workspace’y ponownie
         </button>
         <p v-else-if="workspaces.length === 0" role="status">Nie masz jeszcze dostępu do żadnego workspace’u.</p>
-        <form v-else @submit.prevent="submitAnimal">
+        <template v-else>
           <div class="field">
             <label for="workspace">Workspace</label>
             <select id="workspace" v-model="selectedWorkspaceId" :disabled="busy" required>
@@ -199,12 +256,34 @@ function addAnother() {
               </option>
             </select>
           </div>
-          <p v-if="!configured">Ustaw VITE_SPECIES_ID w pliku .env.local.</p>
-          <label>Nazwa <span class="hint">(opcjonalnie)</span>
-            <input v-model="name" maxlength="255">
-          </label>
-          <button :disabled="busy || !selectedWorkspaceId || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
-        </form>
+          <form v-if="selectedWorkspaceId" @submit.prevent="submitAnimal">
+            <p v-if="!configured">Ustaw VITE_SPECIES_ID w pliku .env.local.</p>
+            <label>Nazwa <span class="hint">(opcjonalnie)</span>
+              <input v-model="name" maxlength="255">
+            </label>
+            <button :disabled="busy || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
+          </form>
+          <section v-if="selectedWorkspaceId" aria-labelledby="animal-list">
+            <h2 id="animal-list">Zwierzęta</h2>
+            <p v-if="animalsLoading" role="status">Pobieranie zwierząt…</p>
+            <template v-else-if="animalsError">
+              <p class="error" role="alert">{{ animalsError }}</p>
+              <button type="button" @click="loadAnimals(selectedWorkspaceId, animalPage)">Pobierz ponownie</button>
+            </template>
+            <p v-else-if="animals.length === 0" role="status">Brak zwierząt na tej stronie.</p>
+            <ul v-else class="animal-list">
+              <li v-for="animal in animals" :key="animal.id">
+                <button type="button" :disabled="busy" @click="openAnimal(animal.id)">
+                  {{ animal.name ?? 'Bez nazwy' }} <span class="status">{{ animal.status }}</span>
+                </button>
+              </li>
+            </ul>
+            <nav v-if="!animalsLoading && (animalPage > 1 || nextAnimalPage !== null)" aria-label="Strony listy zwierząt">
+              <button v-if="animalPage > 1" type="button" @click="loadAnimals(selectedWorkspaceId, animalPage - 1)">Poprzednia</button>
+              <button v-if="nextAnimalPage !== null" type="button" @click="loadAnimals(selectedWorkspaceId, nextAnimalPage)">Następna</button>
+            </nav>
+          </section>
+        </template>
       </template>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </section>
@@ -233,6 +312,11 @@ form, label, .field, dl { display: grid; gap: .55rem; }
 form, dl { gap: 1rem; }
 .workspace-form { padding-bottom: 1.5rem; border-bottom: 1px solid #cbded4; }
 h2 { font-size: 1.25rem; }
+.field { margin-bottom: 1rem; }
+.animal-list { list-style: none; display: grid; gap: .5rem; padding: 0; }
+.animal-list button { width: 100%; text-align: left; }
+nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.back { margin-right: .5rem; }
 label, dt { font-weight: 650; }
 input, select, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
 input, select { min-width: 0; border: 1px solid #83998f; }
