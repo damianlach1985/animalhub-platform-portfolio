@@ -18,7 +18,7 @@ services:
   php:
     <<: *php
     environment:
-      DATABASE_URL: "postgresql://animalhub_app:${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?serverVersion=18&charset=utf8"
+      DATABASE_URL: "${DB_APP_DATABASE_URL:-postgresql://animalhub_app:${DB_APP_PASSWORD:?Set DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}?serverVersion=18&charset=utf8}"
     depends_on:
       postgres:
         condition: service_healthy
