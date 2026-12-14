@@ -14,7 +14,25 @@ exotic pets, and aquarium keeping.
 
 ## Status
 
-Early development — environment and architecture setup.
+The local demo supports session login, workspace creation and selection,
+animal registration, and a paginated animal list with details. A separate
+Python service offers local parsing and optional OpenAI-backed preview.
+
+Workspace membership and workspace-scoped queries enforce tenant isolation
+in the current API. PostgreSQL row-level security remains a separate milestone.
+See the [architecture decisions](docs/architecture/AnimalHub_Architecture_Decisions_2026-11-15.md).
+
+## Try the demo
+
+1. Start the backend with the instructions below.
+2. Follow the [frontend guide](apps/frontend/README.md) to create a local account
+   and run Vue. Sign in, create a workspace, then register an animal.
+3. For the optional Python service, follow the [AI service guide](apps/ai-service/README.md).
+
+The [CI workflow](.github/workflows/ci.yml) runs PHPUnit against a Compose test
+database, builds the Vue frontend with TypeScript checking, runs pytest with
+mocked API calls, and checks committed files for secrets. See [LICENSE.md](LICENSE.md)
+for the terms under which the source is shared.
 
 ## Local backend
 

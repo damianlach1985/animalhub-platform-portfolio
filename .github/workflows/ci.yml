@@ -1,0 +1,74 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public Symfony defaults
+        run: python3 .github/check_public_env.py
+      - name: Scan tracked files for secrets
+        run: |
+          snapshot=$(mktemp -d)
+          git archive HEAD | tar -x -C "$snapshot"
+          docker run --rm -v "$snapshot:/source:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /source --redact=100
+
+  backend:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_DB: animalhub
+      POSTGRES_ADMIN_PASSWORD: ciadmin
+      DB_APP_PASSWORD: ciapplication
+      DB_MIGRATOR_PASSWORD: cimigrator
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install backend dependencies
+        run: |
+          export APP_UID="$(id -u)" APP_GID="$(id -g)"
+          docker compose up -d --build php
+          docker compose exec -T php composer install --no-interaction --prefer-dist
+      - name: Migrate test database
+        run: docker compose run --rm -T -e APP_ENV=test migrate
+      - name: Run PHPUnit
+        run: docker compose exec -T php php bin/phpunit
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  ai-service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ai-service
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: env -u OPENAI_API_KEY -u OPENAI_MODEL python -m pytest
