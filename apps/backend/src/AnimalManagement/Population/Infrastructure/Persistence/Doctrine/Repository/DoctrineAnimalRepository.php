@@ -23,7 +23,7 @@ final readonly class DoctrineAnimalRepository implements AnimalRepository
         $this->entityManager->persist($animal);
     }
 
-    /** @return list<array{id: string, name: string|null, speciesId: string, status: string}> */
+    /** @return list<array{id: string, name: string|null, speciesId: string|null, status: string}> */
     public function listInWorkspace(WorkspaceId $workspaceId, int $limit, int $offset): array
     {
         return $this->entityManager->getConnection()->fetchAllAssociative(

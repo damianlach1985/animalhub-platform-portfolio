@@ -1,3 +1,14 @@
+export interface Species {
+  id: string
+  polishName: string
+  scientificName: string
+}
+
+export async function listSpecies(): Promise<Species[]> {
+  const response = await request('/api/v1/species')
+  return response.json()
+}
+
 export interface Workspace {
   id: string
   name: string
@@ -12,6 +23,7 @@ export async function listWorkspaces(): Promise<Workspace[]> {
 
 export interface AnimalDetails {
   id: string
+  speciesId: string | null
   name: string | null
   status: string
 }
@@ -53,7 +65,7 @@ export async function createWorkspace(name: string): Promise<Pick<Workspace, 'id
 }
 
 interface AnimalPage {
-  items: (AnimalDetails & { speciesId: string })[]
+  items: AnimalDetails[]
   nextPage: number | null
 }
 
@@ -70,7 +82,7 @@ export function animalDetailsPath(workspaceId: string, animalId: string): string
   return `${animalsPath(workspaceId)}/${encodeURIComponent(animalId)}`
 }
 
-export async function registerAnimal(workspaceId: string, speciesId: string, name: string | null): Promise<Response> {
+export async function registerAnimal(workspaceId: string, speciesId: string | null, name: string | null): Promise<Response> {
   const response = await post(
     animalsPath(workspaceId),
     { speciesId, name },

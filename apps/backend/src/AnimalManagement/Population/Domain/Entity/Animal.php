@@ -16,7 +16,7 @@ final class Animal
         private readonly AnimalId $id,
         private readonly AnimalIdentityId $identityId,
         private readonly WorkspaceId $workspaceId,
-        private readonly SpeciesId $speciesId,
+        private readonly ?SpeciesId $speciesId,
         private AnimalRecordStatus $status,
         private ?string $name,
     ) {
@@ -26,7 +26,7 @@ final class Animal
         AnimalId $id,
         AnimalIdentityId $identityId,
         WorkspaceId $workspaceId,
-        SpeciesId $speciesId,
+        ?SpeciesId $speciesId,
         ?string $name = null,
     ): self {
         if ($name !== null) {
@@ -64,7 +64,7 @@ final class Animal
         return $this->workspaceId;
     }
 
-    public function speciesId(): SpeciesId
+    public function speciesId(): ?SpeciesId
     {
         return $this->speciesId;
     }

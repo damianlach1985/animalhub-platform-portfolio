@@ -1,13 +1,27 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import {
-  animalDetailsPath, ApiError, createWorkspace, listAnimals, listWorkspaces, login,
-  readAnimal, registerAnimal, type AnimalDetails, type Workspace,
+  animalDetailsPath, ApiError, createWorkspace, listAnimals, listSpecies, listWorkspaces, login,
+  readAnimal, registerAnimal, type AnimalDetails, type Species, type Workspace,
 } from './api'
 
-const speciesId = import.meta.env.VITE_SPECIES_ID?.trim() ?? ''
-const uuidV7 = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
-const configured = uuidV7.test(speciesId)
+const speciesId = ref('')
+const species = ref<Species[]>([])
+const speciesLoading = ref(false)
+const speciesError = ref(false)
+
+async function loadSpecies() {
+  speciesLoading.value = true
+  speciesError.value = false
+  try {
+    species.value = await listSpecies()
+    if (!species.value.some(item => item.id === speciesId.value)) speciesId.value = ''
+  } catch {
+    speciesError.value = true
+  } finally {
+    speciesLoading.value = false
+  }
+}
 
 const workspaces = ref<Workspace[] | null>(null)
 const selectedWorkspaceId = ref('')
@@ -81,7 +95,7 @@ async function submitLogin() {
   try {
     await login(email.value, password.value)
     signedIn.value = true
-    await loadWorkspaces()
+    await Promise.all([loadWorkspaces(), loadSpecies()])
     if (signedIn.value && location.value) await loadDetails()
   } catch (failure) {
     error.value = failure instanceof ApiError && failure.status === 401
@@ -144,11 +158,11 @@ async function submitWorkspace() {
 
 async function submitAnimal() {
   const workspaceId = selectedWorkspaceId.value
-  if (!workspaceId || !configured || busy.value) return
+  if (!workspaceId || busy.value) return
   busy.value = true
   error.value = ''
   try {
-    const response = await registerAnimal(workspaceId, speciesId, name.value.trim() || null)
+    const response = await registerAnimal(workspaceId, speciesId.value || null, name.value.trim() || null)
     void loadAnimals(workspaceId)
     location.value = response.headers.get('Location') ?? ''
     if (!location.value) {
@@ -161,6 +175,9 @@ async function submitAnimal() {
     if (failure instanceof ApiError && failure.status === 401) {
       signedIn.value = false
       error.value = 'Sesja wygasła. Zaloguj się ponownie, aby zapisać zwierzę.'
+    } else if (failure instanceof ApiError && failure.status === 422) {
+      error.value = 'Ten gatunek nie jest dostępny. Wybierz inny z listy.'
+      await loadSpecies()
     } else if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
       error.value = 'Zapis odrzucony. Sprawdź dostęp do wybranego workspace’u.'
     } else {
@@ -220,6 +237,9 @@ function addAnother() {
         <h1>Szczegóły zwierzęcia</h1>
         <dl>
           <div><dt>Nazwa</dt><dd>{{ details.name ?? 'Bez nazwy' }}</dd></div>
+          <div><dt>Gatunek</dt><dd>{{ details.speciesId === null
+            ? 'Gatunek nieustalony'
+            : (species.find(item => item.id === details?.speciesId)?.polishName ?? details.speciesId) }}</dd></div>
           <div><dt>Status</dt><dd><span class="status">{{ details.status }}</span></dd></div>
           <div><dt>Identyfikator</dt><dd class="identifier">{{ details.id }}</dd></div>
         </dl>
@@ -257,11 +277,25 @@ function addAnother() {
             </select>
           </div>
           <form v-if="selectedWorkspaceId" @submit.prevent="submitAnimal">
-            <p v-if="!configured">Ustaw VITE_SPECIES_ID w pliku .env.local.</p>
+            <p v-if="speciesLoading" role="status">Pobieranie gatunków…</p>
+            <template v-else-if="speciesError">
+              <p role="alert">Nie udało się pobrać gatunków.</p>
+              <button type="button" @click="loadSpecies">Pobierz gatunki ponownie</button>
+            </template>
+            <p v-else-if="species.length === 0" role="status">Brak gatunków dostępnych do wyboru.</p>
+            <div v-else class="field">
+              <label for="species">Gatunek (opcjonalnie)</label>
+              <select id="species" v-model="speciesId" :disabled="busy">
+                <option value="">Gatunek nieustalony</option>
+                <option v-for="item in species" :key="item.id" :value="item.id">
+                  {{ item.polishName }} ({{ item.scientificName }})
+                </option>
+              </select>
+            </div>
             <label>Nazwa <span class="hint">(opcjonalnie)</span>
               <input v-model="name" maxlength="255">
             </label>
-            <button :disabled="busy || !configured">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
+            <button :disabled="busy">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
           </form>
           <section v-if="selectedWorkspaceId" aria-labelledby="animal-list">
             <h2 id="animal-list">Zwierzęta</h2>

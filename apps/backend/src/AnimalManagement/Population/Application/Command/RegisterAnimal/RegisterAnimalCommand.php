@@ -15,7 +15,7 @@ final readonly class RegisterAnimalCommand
         public AnimalId $animalId,
         public AnimalIdentityId $identityId,
         public WorkspaceId $workspaceId,
-        public SpeciesId $speciesId,
+        public ?SpeciesId $speciesId,
         public ?string $name = null,
     ) {
     }

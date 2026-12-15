@@ -20,6 +20,11 @@ doctrine:
                 is_bundle: false
                 dir: '%kernel.project_dir%/src/AnimalManagement/Population/Infrastructure/Persistence/Doctrine/Mapping'
                 prefix: 'App\AnimalManagement\Population\Domain\Entity'
+            SpeciesCatalog:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/AnimalManagement/SpeciesCatalog'
+                prefix: 'App\AnimalManagement\SpeciesCatalog'
             Identity:
                 type: xml
                 is_bundle: false

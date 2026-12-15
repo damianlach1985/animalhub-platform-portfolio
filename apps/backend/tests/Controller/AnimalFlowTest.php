@@ -18,7 +18,8 @@ use Symfony\Component\Uid\Uuid;
 final class AnimalFlowTest extends WebTestCase
 {
     private const string PASSWORD = 'animal-flow-password';
-    private const string SPECIES_ID = '019b18a0-17e7-7ae0-8c2e-25caf5a88bb5';
+    private const string SPECIES_ID = '019b2000-0000-7000-8000-000000000001';
+    private const string HISTORICAL_SPECIES_ID = '019b18a0-17e7-7ae0-8c2e-25caf5a88bb5';
 
     /** @var list<string> */
     private array $userIds = [];
@@ -109,6 +110,72 @@ final class AnimalFlowTest extends WebTestCase
             'status' => 'active',
             'name' => 'Azazel',
         ], $this->responseData($client));
+    }
+
+    public function testRegistersAndReadsAnimalsWithoutSpecies(): void
+    {
+        $client = static::createClient();
+        $csrf = $this->login($client, $this->createUser());
+        $workspaceId = $this->createWorkspace($client, $csrf);
+
+        foreach ([['name' => 'Pominięty gatunek'], ['name' => 'Jawny null', 'speciesId' => null]] as $payload) {
+            $client->jsonRequest('POST', $this->animalsPath($workspaceId), $payload, ['HTTP_X_CSRF_TOKEN' => $csrf]);
+            self::assertResponseStatusCodeSame(201);
+            $client->request('GET', $client->getResponse()->headers->get('Location'));
+            self::assertResponseIsSuccessful();
+            self::assertArrayHasKey('speciesId', $this->responseData($client));
+            self::assertNull($this->responseData($client)['speciesId']);
+        }
+
+        $client->request('GET', $this->animalsPath($workspaceId));
+        self::assertResponseIsSuccessful();
+        self::assertSame([null, null], array_column($this->responseData($client)['items'], 'speciesId'));
+    }
+
+    public function testCatalogListsSelectableSpeciesAndRegistrationRejectsOtherIds(): void
+    {
+        $client = static::createClient();
+        $client->request('GET', '/api/v1/species');
+        self::assertResponseIsSuccessful();
+        $catalog = array_column($this->responseData($client), null, 'id');
+        self::assertSame([
+            'id' => self::SPECIES_ID,
+            'polishName' => 'Pyton królewski',
+            'scientificName' => 'Python regius',
+        ], $catalog[self::SPECIES_ID]);
+        self::assertArrayNotHasKey(self::HISTORICAL_SPECIES_ID, $catalog);
+
+        $csrf = $this->login($client, $this->createUser());
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        foreach ([(string) Uuid::v7(), (string) Uuid::v4(), self::HISTORICAL_SPECIES_ID] as $speciesId) {
+            $client->jsonRequest('POST', $this->animalsPath($workspaceId), ['speciesId' => $speciesId], ['HTTP_X_CSRF_TOKEN' => $csrf]);
+            self::assertResponseStatusCodeSame(422);
+        }
+
+        $client->request('GET', $this->animalsPath($workspaceId));
+        self::assertSame(['items' => [], 'nextPage' => null], $this->responseData($client));
+    }
+
+    public function testCanReadAnimalWithHistoricalSpecies(): void
+    {
+        $client = static::createClient();
+        $csrf = $this->login($client, $this->createUser());
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $animalId = (string) Uuid::v7();
+
+        $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        $connection->insert('animals', [
+            'id' => $animalId,
+            'identity_id' => (string) Uuid::v7(),
+            'workspace_id' => $workspaceId,
+            'species_id' => self::HISTORICAL_SPECIES_ID,
+            'name' => 'Starsze zwierzę',
+            'status' => 'active',
+        ]);
+
+        $client->request('GET', $this->animalsPath($workspaceId).'/'.$animalId);
+        self::assertResponseIsSuccessful();
+        self::assertSame(self::HISTORICAL_SPECIES_ID, $this->responseData($client)['speciesId']);
     }
 
     public function testViewerCanReadButCannotRegisterAndOutsiderCannotAccess(): void

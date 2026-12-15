@@ -10,6 +10,7 @@ use App\AnimalManagement\Population\Domain\ValueObject\AnimalId;
 use App\AnimalManagement\Population\Domain\ValueObject\AnimalIdentityId;
 use App\AnimalManagement\Population\Domain\ValueObject\SpeciesId;
 use App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Repository\DoctrineAnimalRepository;
+use App\AnimalManagement\SpeciesCatalog\SpeciesCatalog;
 use App\Platform\Identity\Infrastructure\Security\ApiCsrfProtection;
 use App\Platform\Identity\Infrastructure\Security\User;
 use App\Platform\Workspace\Domain\Repository\MembershipRepository;
@@ -22,6 +23,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\Uid\UuidV7;
 
 #[Route('/api/v1/workspaces/{workspaceId}/animals')]
 final readonly class AnimalController
@@ -39,6 +41,7 @@ final readonly class AnimalController
         MessageBusInterface $bus,
         UrlGeneratorInterface $urls,
         ApiCsrfProtection $csrf,
+        SpeciesCatalog $catalog,
     ): JsonResponse {
         try {
             $workspace = WorkspaceId::fromString($workspaceId);
@@ -61,11 +64,17 @@ final readonly class AnimalController
 
         try {
             $data = $request->toArray();
-            $species = SpeciesId::fromString(is_string($data['speciesId'] ?? null) ? $data['speciesId'] : '');
+            $speciesValue = $data['speciesId'] ?? null;
+            $speciesUuid = null === $speciesValue ? null : Uuid::fromString(is_string($speciesValue) ? $speciesValue : '');
         } catch (JsonException | \InvalidArgumentException) {
-            return new JsonResponse(['error' => 'Provide a valid speciesId in a JSON object.'], 400);
+            return new JsonResponse(['error' => 'Provide a valid speciesId or null in a JSON object.'], 400);
         }
 
+        if (null !== $speciesUuid && (!$speciesUuid instanceof UuidV7 || !$catalog->isSelectable($speciesUuid->toRfc4122()))) {
+            return new JsonResponse(['error' => 'Species is not available for registration.'], 422);
+        }
+
+        $species = null === $speciesUuid ? null : SpeciesId::fromString($speciesUuid->toRfc4122());
         $name = $data['name'] ?? null;
         if (null !== $name && (!is_string($name) || '' === trim($name)
             || mb_strlen(trim($name)) > 255 || str_contains($name, "\0"))) {
@@ -142,7 +151,7 @@ final readonly class AnimalController
             'id' => $animal->id()->value(),
             'identityId' => $animal->identityId()->value(),
             'workspaceId' => $animal->workspaceId()->value(),
-            'speciesId' => $animal->speciesId()->value(),
+            'speciesId' => $animal->speciesId()?->value(),
             'status' => $animal->status()->value,
             'name' => $animal->name(),
         ]);
