@@ -37,7 +37,7 @@ def extract_animal_draft(text: str) -> AnimalDraft:
         raise OpenAINotConfiguredError("OPENAI_API_KEY and OPENAI_MODEL are required")
 
     try:
-        with OpenAI(api_key=api_key) as client:
+        with OpenAI(api_key=api_key, timeout=8.0, max_retries=0) as client:
             response = client.responses.parse(
                 model=model,
                 instructions=SYSTEM_PROMPT,

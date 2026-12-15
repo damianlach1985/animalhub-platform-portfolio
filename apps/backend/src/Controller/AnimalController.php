@@ -10,6 +10,9 @@ use App\AnimalManagement\Population\Domain\ValueObject\AnimalId;
 use App\AnimalManagement\Population\Domain\ValueObject\AnimalIdentityId;
 use App\AnimalManagement\Population\Domain\ValueObject\SpeciesId;
 use App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Repository\DoctrineAnimalRepository;
+use App\AnimalManagement\Population\Infrastructure\Preview\FastApiPreviewClient;
+use App\AnimalManagement\Population\Infrastructure\Preview\PreviewQuota;
+use App\AnimalManagement\Population\Infrastructure\Preview\PreviewRateExceeded;
 use App\AnimalManagement\SpeciesCatalog\SpeciesCatalog;
 use App\Platform\Identity\Infrastructure\Security\ApiCsrfProtection;
 use App\Platform\Identity\Infrastructure\Security\User;
@@ -24,6 +27,8 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface as HttpClientException;
+use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 
 #[Route('/api/v1/workspaces/{workspaceId}/animals')]
 final readonly class AnimalController
@@ -43,23 +48,9 @@ final readonly class AnimalController
         ApiCsrfProtection $csrf,
         SpeciesCatalog $catalog,
     ): JsonResponse {
-        try {
-            $workspace = WorkspaceId::fromString($workspaceId);
-        } catch (\InvalidArgumentException) {
-            return new JsonResponse(['error' => 'Workspace not found.'], 404);
-        }
-
-        $role = $this->memberships->roleFor($workspace, $user->id());
-        if (null === $role) {
-            return new JsonResponse(['error' => 'Workspace not found.'], 404);
-        }
-
-        if (!$role->canRegisterAnimals()) {
-            return new JsonResponse(['error' => 'Access denied.'], 403);
-        }
-
-        if (!$csrf->permitsWrite($request)) {
-            return new JsonResponse(['error' => 'Invalid CSRF token.'], 403);
+        $workspace = $this->workspaceForWrite($workspaceId, $user, $request, $csrf);
+        if ($workspace instanceof JsonResponse) {
+            return $workspace;
         }
 
         try {
@@ -93,6 +84,49 @@ final readonly class AnimalController
                 'animalId' => $animalId->value(),
             ])],
         );
+    }
+
+    #[Route('/preview', name: 'api_preview_animal', methods: ['POST'])]
+    public function preview(
+        string $workspaceId,
+        Request $request,
+        #[CurrentUser] User $user,
+        ApiCsrfProtection $csrf,
+        PreviewQuota $quota,
+        FastApiPreviewClient $client,
+    ): JsonResponse {
+        $workspace = $this->workspaceForWrite($workspaceId, $user, $request, $csrf);
+        if ($workspace instanceof JsonResponse) {
+            return $workspace;
+        }
+
+        try {
+            $text = $request->toArray()['text'] ?? null;
+        } catch (JsonException) {
+            $text = null;
+        }
+
+        if (!is_string($text) || '' === trim($text) || mb_strlen($text) > 2000) {
+            return new JsonResponse(['error' => 'Provide a description of 1 to 2000 characters.'], 400);
+        }
+
+        try {
+            $quota->consume($user->id(), $workspace->value());
+        } catch (PreviewRateExceeded $error) {
+            return new JsonResponse(
+                ['error' => 'Preview limit reached. Try again later.'],
+                429,
+                ['Retry-After' => (string) $error->retryAfter],
+            );
+        }
+
+        try {
+            return new JsonResponse($client->preview($text));
+        } catch (TimeoutExceptionInterface) {
+            return new JsonResponse(['error' => 'AI preview timed out.'], 504);
+        } catch (HttpClientException | \UnexpectedValueException) {
+            return new JsonResponse(['error' => 'AI preview is temporarily unavailable.'], 502);
+        }
     }
 
     #[Route('', name: 'api_list_animals', methods: ['GET'])]
@@ -155,6 +189,34 @@ final readonly class AnimalController
             'status' => $animal->status()->value,
             'name' => $animal->name(),
         ]);
+    }
+
+    private function workspaceForWrite(
+        string $workspaceId,
+        User $user,
+        Request $request,
+        ApiCsrfProtection $csrf,
+    ): WorkspaceId | JsonResponse {
+        try {
+            $workspace = WorkspaceId::fromString($workspaceId);
+        } catch (\InvalidArgumentException) {
+            return new JsonResponse(['error' => 'Workspace not found.'], 404);
+        }
+
+        $role = $this->memberships->roleFor($workspace, $user->id());
+        if (null === $role) {
+            return new JsonResponse(['error' => 'Workspace not found.'], 404);
+        }
+
+        if (!$role->canRegisterAnimals()) {
+            return new JsonResponse(['error' => 'Access denied.'], 403);
+        }
+
+        if (!$csrf->permitsWrite($request)) {
+            return new JsonResponse(['error' => 'Invalid CSRF token.'], 403);
+        }
+
+        return $workspace;
     }
 
     private function readableWorkspace(string $workspaceId, User $user): ?WorkspaceId

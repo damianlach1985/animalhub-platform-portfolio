@@ -1,6 +1,7 @@
 doctrine:
     dbal:
         url: '%env(resolve:DATABASE_URL)%'
+        schema_filter: '~^(?!animal_preview_quota$)~'
         profiling_collect_backtrace: '%kernel.debug%'
         types:
             animal_id: App\AnimalManagement\Population\Infrastructure\Persistence\Doctrine\Type\AnimalIdType

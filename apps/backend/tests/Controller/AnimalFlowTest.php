@@ -12,6 +12,9 @@ use App\Platform\Workspace\Domain\ValueObject\WorkspaceId;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpClient\Exception\TimeoutException;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Uid\Uuid;
 
@@ -26,6 +29,136 @@ final class AnimalFlowTest extends WebTestCase
 
     /** @var list<string> */
     private array $workspaceIds = [];
+
+    public function testPreviewRejectsUnauthenticatedAndUnauthorizedRequestsWithoutCallingFastApi(): void
+    {
+        $client = static::createClient();
+        $owner = $this->createUser();
+        $viewer = $this->createUser();
+        $csrf = $this->login($client, $owner);
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $foreignId = $this->createWorkspace($client, $csrf);
+        $path = $this->animalsPath($workspaceId).'/preview';
+        $this->grantMembership($workspaceId, $viewer, MembershipRole::VIEWER);
+        $client->disableReboot();
+
+        $http = $this->mockPreview(static function (): never {
+            self::fail('FastAPI must not receive rejected requests.');
+        });
+        $client->jsonRequest('POST', $path, ['text' => 'Azazel']);
+        self::assertResponseStatusCodeSame(403);
+
+        $client->jsonRequest('POST', $path, ['text' => str_repeat('ą', 2001)], ['HTTP_X_CSRF_TOKEN' => $csrf]);
+        self::assertResponseStatusCodeSame(400);
+
+        $client->restart();
+        $client->jsonRequest('POST', $path, ['text' => 'Azazel']);
+        self::assertResponseStatusCodeSame(401);
+
+        $csrf = $this->login($client, $viewer);
+        $client->jsonRequest('POST', $path, ['text' => 'Azazel'], ['HTTP_X_CSRF_TOKEN' => $csrf]);
+        self::assertResponseStatusCodeSame(403);
+        $client->jsonRequest('POST', $this->animalsPath($foreignId).'/preview', ['text' => 'Azazel'], ['HTTP_X_CSRF_TOKEN' => $csrf]);
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(0, $http->getRequestsCount());
+    }
+
+    public function testPreviewReturnsOnlyValidatedDraftWithoutSavingAnimal(): void
+    {
+        $client = static::createClient();
+        $csrf = $this->login($client, $this->createUser());
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $client->disableReboot();
+        $this->mockPreview(static function (string $method, string $url, array $options): MockResponse {
+            self::assertSame('POST', $method);
+            self::assertStringEndsWith('/api/v1/animals/preview', $url);
+            self::assertSame(['text' => 'Azazel waży 450 g'], json_decode($options['body'], true, flags: JSON_THROW_ON_ERROR));
+            self::assertSame(10.0, $options['max_duration']);
+
+            return new MockResponse('{"name":null,"weight_grams":450,"internal":"discard"}');
+        });
+
+        $client->jsonRequest('POST', $this->animalsPath($workspaceId).'/preview',
+            ['text' => 'Azazel waży 450 g'], ['HTTP_X_CSRF_TOKEN' => $csrf]);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['name' => null, 'weight_grams' => 450], $this->responseData($client));
+        $client->request('GET', $this->animalsPath($workspaceId));
+        self::assertSame(['items' => [], 'nextPage' => null], $this->responseData($client));
+    }
+
+    public function testPreviewLimitsEachUserAndWorkspaceBeforeCallingFastApi(): void
+    {
+        $client = static::createClient();
+        $owner = $this->createUser();
+        $editor = $this->createUser();
+        $csrf = $this->login($client, $owner);
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $otherId = $this->createWorkspace($client, $csrf);
+        $this->grantMembership($workspaceId, $editor, MembershipRole::EDITOR);
+        $client->disableReboot();
+        $calls = 0;
+        $this->mockPreview(static function () use (&$calls): MockResponse {
+            ++$calls;
+
+            return new MockResponse('{"name":null,"weight_grams":null}');
+        });
+
+        $path = $this->animalsPath($workspaceId).'/preview';
+        $payload = ['text' => 'Azazel'];
+        $headers = ['HTTP_X_CSRF_TOKEN' => $csrf];
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $this->animalsPath($otherId).'/preview', $payload, $headers);
+        self::assertResponseStatusCodeSame(429);
+        self::assertGreaterThan(0, (int) $client->getResponse()->headers->get('Retry-After'));
+        self::assertSame(2, $calls);
+
+        $client->restart();
+        $headers = ['HTTP_X_CSRF_TOKEN' => $this->login($client, $editor)];
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseIsSuccessful();
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseStatusCodeSame(429);
+        self::assertGreaterThan(0, (int) $client->getResponse()->headers->get('Retry-After'));
+        self::assertSame(3, $calls);
+    }
+
+    public function testPreviewReturnsGenericErrorOnTimeoutOrInvalidUpstreamResponse(): void
+    {
+        $client = static::createClient();
+        $csrf = $this->login($client, $this->createUser());
+        $workspaceId = $this->createWorkspace($client, $csrf);
+        $client->disableReboot();
+        $calls = 0;
+        $this->mockPreview(static function () use (&$calls): MockResponse {
+            if (1 === ++$calls) {
+                throw new TimeoutException('private upstream details');
+            }
+
+            return new MockResponse('{"name":null,"weight_grams":-2}');
+        });
+        $path = $this->animalsPath($workspaceId).'/preview';
+        $payload = ['text' => 'Azazel'];
+        $headers = ['HTTP_X_CSRF_TOKEN' => $csrf];
+
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseStatusCodeSame(504);
+        self::assertSame(['error' => 'AI preview timed out.'], $this->responseData($client));
+
+        $client->jsonRequest('POST', $path, $payload, $headers);
+        self::assertResponseStatusCodeSame(502);
+        self::assertSame(['error' => 'AI preview is temporarily unavailable.'], $this->responseData($client));
+    }
+
+    private function mockPreview(callable $response): MockHttpClient
+    {
+        $http = new MockHttpClient($response, 'http://ai-service:8000');
+        self::getContainer()->set('test.animal_preview.client', $http);
+
+        return $http;
+    }
 
     public function testWorkspaceListUsesOnlyCurrentUsersMemberships(): void
     {
@@ -307,11 +440,13 @@ final class AnimalFlowTest extends WebTestCase
             if ([] !== $this->userIds) {
                 $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
                 foreach ($this->workspaceIds as $workspaceId) {
+                    $connection->delete('animal_preview_quota', ['scope' => 'workspace', 'subject_id' => $workspaceId]);
                     $connection->delete('animals', ['workspace_id' => $workspaceId]);
                     $connection->delete('memberships', ['workspace_id' => $workspaceId]);
                     $connection->delete('workspaces', ['id' => $workspaceId]);
                 }
                 foreach ($this->userIds as $userId) {
+                    $connection->delete('animal_preview_quota', ['scope' => 'user', 'subject_id' => $userId]);
                     $connection->delete('users', ['id' => $userId]);
                 }
             }

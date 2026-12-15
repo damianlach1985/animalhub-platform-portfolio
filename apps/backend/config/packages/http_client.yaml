@@ -1,0 +1,13 @@
+framework:
+    http_client:
+        scoped_clients:
+            animal_preview.client:
+                base_uri: '%env(ANIMAL_PREVIEW_BASE_URL)%'
+                retry_failed:
+                    enabled: false
+
+when@test:
+    services:
+        test.animal_preview.client:
+            alias: animal_preview.client
+            public: true

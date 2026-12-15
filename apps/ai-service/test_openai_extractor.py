@@ -33,7 +33,6 @@ def mock_openai(monkeypatch, handler):
         lambda **kwargs: OpenAI(
             **kwargs,
             base_url="https://openai.example.test/v1",
-            max_retries=0,
             http_client=httpx.Client(transport=httpx.MockTransport(handler)),
         ),
     )
@@ -167,7 +166,11 @@ def test_preview_returns_502_for_unusable_output(monkeypatch, content, status):
 
 
 def test_preview_returns_502_for_connection_failure(monkeypatch):
+    attempts = 0
+
     def handler(request):
+        nonlocal attempts
+        attempts += 1
         raise httpx.ConnectError("offline", request=request)
 
     mock_openai(monkeypatch, handler)
@@ -175,6 +178,7 @@ def test_preview_returns_502_for_connection_failure(monkeypatch):
     response = post("/api/v1/animals/preview", "Azazel")
 
     assert response.status_code == 502
+    assert attempts == 1
 
 
 def test_parse_endpoint_still_uses_local_parser():
