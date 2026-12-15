@@ -121,19 +121,36 @@ def test_preview_returns_animal_draft_json(monkeypatch):
 
 
 @pytest.mark.parametrize("status_code", [401, 429, 503])
-def test_preview_hides_provider_details(monkeypatch, status_code):
+def test_preview_hides_provider_details(monkeypatch, status_code, caplog):
     mock_openai(
         monkeypatch,
-        lambda _: httpx.Response(status_code, json={"error": {"message": SECRET_PROVIDER_DETAIL}}),
+        lambda _: httpx.Response(
+            status_code,
+            headers={"x-request-id": "req_test_502", "x-private-header": "private-header-value"},
+            json={"error": {"message": SECRET_PROVIDER_DETAIL, "code": "test_provider_code"}},
+        ),
     )
 
-    response = post("/api/v1/animals/preview", "Azazel")
+    response = post("/api/v1/animals/preview", "private-animal-description")
 
     assert response.status_code == 502
     assert response.json() == {
         "detail": "Nie udało się teraz przeanalizować opisu. Spróbuj ponownie później."
     }
     assert SECRET_PROVIDER_DETAIL not in response.text
+    records = [record for record in caplog.records if record.name == openai_extractor.__name__]
+    assert len(records) == 1
+    record = records[0]
+    expected_type = {401: "AuthenticationError", 429: "RateLimitError", 503: "InternalServerError"}
+    assert f"exception_type={expected_type[status_code]}" in record.message
+    assert f"http_status={status_code}" in record.message
+    assert "error_code=test_provider_code" in record.message
+    assert "request_id=req_test_502" in record.message
+    assert record.exc_info is None
+    for private_value in (
+        SECRET_PROVIDER_DETAIL, "test-key", "private-header-value", "private-animal-description",
+    ):
+        assert private_value not in record.message
 
 
 @pytest.mark.parametrize(("content", "status"), [
