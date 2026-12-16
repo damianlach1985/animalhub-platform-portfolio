@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field
 
 
 class AnimalDraft(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    species_query: str | None = Field(default=None, min_length=1, max_length=255)
     weight_grams: int | None = Field(default=None, gt=0)
 
 

@@ -5,6 +5,7 @@
 /apps/backend/vendor/
 /apps/backend/var/
 /apps/backend/.env
+/.env.ai.local
 /apps/backend/.env.local
 /apps/backend/.env.*.local
 /apps/backend/.phpunit.cache

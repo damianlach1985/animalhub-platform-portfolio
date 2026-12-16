@@ -66,16 +66,16 @@ def response_json(content, status="completed"):
     }
 
 
-def output_text(weight):
+def output_text(weight, name=None, species_query=None):
     return {
         "type": "output_text",
-        "text": json.dumps({"name": None, "weight_grams": weight}),
+        "text": json.dumps({"name": name, "species_query": species_query, "weight_grams": weight}),
         "annotations": [],
     }
 
 
 def test_sdk_sends_text_and_parses_structured_output(monkeypatch):
-    text = "Azazel waży 0,45 kg."
+    text = "Azazel to pyton królewski i waży 0,45 kg."
 
     def handler(request):
         assert request.method == "POST"
@@ -89,12 +89,12 @@ def test_sdk_sends_text_and_parses_structured_output(monkeypatch):
         assert schema_format["type"] == "json_schema"
         assert schema_format["name"] == "AnimalDraft"
         assert schema_format["strict"] is True
-        assert schema_format["schema"]["required"] == ["name", "weight_grams"]
-        return httpx.Response(200, json=response_json(output_text(450)))
+        assert schema_format["schema"]["required"] == ["name", "species_query", "weight_grams"]
+        return httpx.Response(200, json=response_json(output_text(450, "Azazel", "pyton królewski")))
 
     mock_openai(monkeypatch, handler)
 
-    assert extract_animal_draft(text) == AnimalDraft(weight_grams=450)
+    assert extract_animal_draft(text) == AnimalDraft(name="Azazel", species_query="pyton królewski", weight_grams=450)
 
 
 @pytest.mark.parametrize("configured_variable", ["OPENAI_API_KEY", "OPENAI_MODEL", None])
@@ -116,7 +116,7 @@ def test_preview_returns_animal_draft_json(monkeypatch):
     response = post("/api/v1/animals/preview", "Azazel waży 0,45 kg.")
 
     assert response.status_code == 200
-    assert response.json() == {"name": None, "weight_grams": 450}
+    assert response.json() == {"name": None, "species_query": None, "weight_grams": 450}
 
 
 @pytest.mark.parametrize("status_code", [401, 429, 503])
@@ -185,4 +185,4 @@ def test_parse_endpoint_still_uses_local_parser():
     response = post("/api/v1/animals/parse", "Azazel waży 450 gramów.")
 
     assert response.status_code == 200
-    assert response.json() == {"name": None, "weight_grams": 450}
+    assert response.json() == {"name": None, "species_query": None, "weight_grams": 450}

@@ -75,13 +75,13 @@ final class AnimalFlowTest extends WebTestCase
             self::assertSame(['text' => 'Azazel waży 450 g'], json_decode($options['body'], true, flags: JSON_THROW_ON_ERROR));
             self::assertSame(10.0, $options['max_duration']);
 
-            return new MockResponse('{"name":null,"weight_grams":450,"internal":"discard"}');
+            return new MockResponse('{"name":"Azazel","species_query":"pyton królewski","weight_grams":450,"internal":"discard"}');
         });
 
         $client->jsonRequest('POST', $this->animalsPath($workspaceId).'/preview',
             ['text' => 'Azazel waży 450 g'], ['HTTP_X_CSRF_TOKEN' => $csrf]);
         self::assertResponseIsSuccessful();
-        self::assertSame(['name' => null, 'weight_grams' => 450], $this->responseData($client));
+        self::assertSame(['name' => 'Azazel', 'species_query' => 'pyton królewski', 'weight_grams' => 450], $this->responseData($client));
         $client->request('GET', $this->animalsPath($workspaceId));
         self::assertSame(['items' => [], 'nextPage' => null], $this->responseData($client));
     }
@@ -100,7 +100,7 @@ final class AnimalFlowTest extends WebTestCase
         $this->mockPreview(static function () use (&$calls): MockResponse {
             ++$calls;
 
-            return new MockResponse('{"name":null,"weight_grams":null}');
+            return new MockResponse('{"name":null,"species_query":null,"weight_grams":null}');
         });
 
         $path = $this->animalsPath($workspaceId).'/preview';
@@ -137,7 +137,7 @@ final class AnimalFlowTest extends WebTestCase
                 throw new TimeoutException('private upstream details');
             }
 
-            return new MockResponse('{"name":null,"weight_grams":-2}');
+            return new MockResponse('{"name":null,"species_query":42,"weight_grams":450}');
         });
         $path = $this->animalsPath($workspaceId).'/preview';
         $payload = ['text' => 'Azazel'];

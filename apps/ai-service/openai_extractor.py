@@ -10,9 +10,13 @@ from animal_draft import AnimalDraft
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
-    "Wydobądź z opisu masę zwierzęcia w pełnych gramach. "
-    "Przelicz kilogramy na gramy. Jeśli opisu masy nie ma, "
-    "zwróć null w weight_grams. Pole name ustaw na null."
+    "Wydobądź z opisu imię zwierzęcia (name), nazwę gatunku (species_query) "
+    "i masę w pełnych gramach (weight_grams). Imię podaj w mianowniku. "
+    "W species_query podaj tylko krótką nazwę gatunku w mianowniku i liczbie "
+    "pojedynczej, np. „gekon lamparci”. Użyj nazwy zwyczajowej lub naukowej "
+    "z opisu. Jeśli w opisie brakuje gatunku, zwróć null w species_query. "
+    "Przelicz kilogramy na gramy. Dla każdej brakującej informacji zwróć null. "
+    "Nie zgaduj gatunku ani imienia i nie traktuj nazwy gatunku jako imienia."
 )
 
 

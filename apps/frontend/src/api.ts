@@ -40,11 +40,12 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   return response
 }
 
-async function post(path: string, body: object, csrfPurpose: 'login' | 'write') {
-  const tokenResponse = await request(`/api/v1/csrf/${csrfPurpose}`)
+async function post(path: string, body: object, csrfPurpose: 'login' | 'write', signal?: AbortSignal) {
+  const tokenResponse = await request(`/api/v1/csrf/${csrfPurpose}`, { signal })
   const { csrfToken } = await tokenResponse.json()
   return request(path, {
     method: 'POST',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       'X-CSRF-Token': csrfToken,
@@ -80,6 +81,17 @@ export async function listAnimals(workspaceId: string, page: number, signal: Abo
 
 export function animalDetailsPath(workspaceId: string, animalId: string): string {
   return `${animalsPath(workspaceId)}/${encodeURIComponent(animalId)}`
+}
+
+export interface AnimalPreview {
+  name: string | null
+  species_query: string | null
+  weight_grams: number | null
+}
+
+export async function previewAnimal(workspaceId: string, text: string, signal: AbortSignal): Promise<AnimalPreview> {
+  const response = await post(`${animalsPath(workspaceId)}/preview`, { text }, 'write', signal)
+  return response.json()
 }
 
 export async function registerAnimal(workspaceId: string, speciesId: string | null, name: string | null): Promise<Response> {

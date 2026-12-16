@@ -14,7 +14,7 @@ final readonly class FastApiPreviewClient
     ) {
     }
 
-    /** @return array{name: ?string, weight_grams: ?int} */
+    /** @return array{name: ?string, species_query: ?string, weight_grams: ?int} */
     public function preview(string $text): array
     {
         $data = $this->http->request('POST', '/api/v1/animals/preview', [
@@ -25,13 +25,19 @@ final readonly class FastApiPreviewClient
         ])->toArray();
 
         $name = $data['name'] ?? null;
+        $speciesQuery = $data['species_query'] ?? null;
         $weight = $data['weight_grams'] ?? null;
-        if (!array_key_exists('name', $data) || !array_key_exists('weight_grams', $data)
-            || (null !== $name && (!is_string($name) || '' === trim($name) || mb_strlen($name) > 255 || str_contains($name, "\0")))
-            || (null !== $weight && (!is_int($weight) || $weight < 1))) {
-            throw new \UnexpectedValueException('Invalid preview payload.');
+        if (!array_key_exists('weight_grams', $data) || (null !== $weight && (!is_int($weight) || $weight < 1))) {
+            throw new \UnexpectedValueException('Invalid preview weight.');
         }
 
-        return ['name' => $name, 'weight_grams' => $weight];
+        foreach (['name' => $name, 'species_query' => $speciesQuery] as $field => $value) {
+            if (!array_key_exists($field, $data)
+                || (null !== $value && (!is_string($value) || '' === trim($value) || mb_strlen($value) > 255 || str_contains($value, "\0")))) {
+                throw new \UnexpectedValueException('Invalid preview text field.');
+            }
+        }
+
+        return ['name' => $name, 'species_query' => $speciesQuery, 'weight_grams' => $weight];
     }
 }

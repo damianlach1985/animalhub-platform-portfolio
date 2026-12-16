@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import {
-  animalDetailsPath, ApiError, createWorkspace, listAnimals, listSpecies, listWorkspaces, login,
-  readAnimal, registerAnimal, type AnimalDetails, type Species, type Workspace,
+  animalDetailsPath, ApiError, createWorkspace, listAnimals, listSpecies, listWorkspaces, login, previewAnimal,
+  readAnimal, registerAnimal, type AnimalDetails, type AnimalPreview, type Species, type Workspace,
 } from './api'
 
 const speciesId = ref('')
@@ -156,6 +156,43 @@ async function submitWorkspace() {
   }
 }
 
+const description = ref('')
+const preview = ref<AnimalPreview>()
+const previewError = ref('')
+const previewLoading = ref(false)
+let previewRequest: AbortController | undefined
+
+watch([description, selectedWorkspaceId, signedIn], () => {
+  previewRequest?.abort()
+  preview.value = undefined
+  previewError.value = ''
+}, { flush: 'sync' })
+
+async function analyzeDescription() {
+  const workspaceId = selectedWorkspaceId.value
+  const text = description.value.trim()
+  if (!workspaceId || !text || previewLoading.value || busy.value) return
+
+  const controller = new AbortController()
+  previewRequest = controller
+  previewLoading.value = true
+  preview.value = undefined
+  previewError.value = ''
+
+  try {
+    const result = await previewAnimal(workspaceId, text, controller.signal)
+    if (!controller.signal.aborted) preview.value = result
+  } catch (failure) {
+    if (controller.signal.aborted) return
+    previewError.value = failure instanceof ApiError && failure.status === 429
+      ? 'Limit analiz został osiągnięty. Spróbuj później lub uzupełnij formularz ręcznie.'
+      : 'Nie udało się przeanalizować opisu. Możesz uzupełnić formularz ręcznie.'
+  } finally {
+    previewRequest = undefined
+    previewLoading.value = false
+  }
+}
+
 async function submitAnimal() {
   const workspaceId = selectedWorkspaceId.value
   if (!workspaceId || busy.value) return
@@ -213,6 +250,7 @@ function addAnother() {
   location.value = ''
   savedWithoutLocation.value = false
   name.value = ''
+  description.value = ''
   error.value = workspaces.value === null ? 'Nie udało się pobrać workspace’ów.' : ''
 }
 </script>
@@ -276,27 +314,46 @@ function addAnother() {
               </option>
             </select>
           </div>
-          <form v-if="selectedWorkspaceId" @submit.prevent="submitAnimal">
-            <p v-if="speciesLoading" role="status">Pobieranie gatunków…</p>
-            <template v-else-if="speciesError">
-              <p role="alert">Nie udało się pobrać gatunków.</p>
-              <button type="button" @click="loadSpecies">Pobierz gatunki ponownie</button>
-            </template>
-            <p v-else-if="species.length === 0" role="status">Brak gatunków dostępnych do wyboru.</p>
-            <div v-else class="field">
-              <label for="species">Gatunek (opcjonalnie)</label>
-              <select id="species" v-model="speciesId" :disabled="busy">
-                <option value="">Gatunek nieustalony</option>
-                <option v-for="item in species" :key="item.id" :value="item.id">
-                  {{ item.polishName }} ({{ item.scientificName }})
-                </option>
-              </select>
-            </div>
-            <label>Nazwa <span class="hint">(opcjonalnie)</span>
-              <input v-model="name" maxlength="255">
-            </label>
-            <button :disabled="busy">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
-          </form>
+          <template v-if="selectedWorkspaceId">
+            <section class="description-preview" aria-labelledby="description-preview">
+              <h2 id="description-preview">Podgląd z opisu</h2>
+              <label for="animal-description">Opis zwierzęcia (opcjonalnie)</label>
+              <textarea id="animal-description" v-model="description" rows="3" maxlength="2000"></textarea>
+              <button type="button" :disabled="busy || previewLoading || !description.trim()" @click="analyzeDescription">
+                {{ previewLoading ? 'Analizowanie…' : 'Przeanalizuj opis' }}
+              </button>
+              <p v-if="previewError" class="error" role="alert">{{ previewError }}</p>
+              <template v-else-if="preview">
+                <p>Imię: {{ preview.name ?? 'Nie podano' }}</p>
+                <button v-if="preview.name" type="button" :disabled="busy" @click="name = preview.name">
+                  Użyj imienia
+                </button>
+                <p>Masa: {{ preview.weight_grams === null ? 'Nie podano' : `${preview.weight_grams} g` }}</p>
+              </template>
+            </section>
+            <form @submit.prevent="submitAnimal">
+              <p v-if="preview?.species_query">Sugerowany gatunek: {{ preview.species_query }}. Wybierz gatunek z listy.</p>
+              <p v-if="speciesLoading" role="status">Pobieranie gatunków…</p>
+              <template v-else-if="speciesError">
+                <p role="alert">Nie udało się pobrać gatunków.</p>
+                <button type="button" @click="loadSpecies">Pobierz gatunki ponownie</button>
+              </template>
+              <p v-else-if="species.length === 0" role="status">Brak gatunków dostępnych do wyboru.</p>
+              <div v-else class="field">
+                <label for="species">Gatunek (opcjonalnie)</label>
+                <select id="species" v-model="speciesId" :disabled="busy">
+                  <option value="">Gatunek nieustalony</option>
+                  <option v-for="item in species" :key="item.id" :value="item.id">
+                    {{ item.polishName }} ({{ item.scientificName }})
+                  </option>
+                </select>
+              </div>
+              <label>Nazwa <span class="hint">(opcjonalnie)</span>
+                <input v-model="name" maxlength="255">
+              </label>
+              <button :disabled="busy">{{ busy ? 'Zapisywanie…' : 'Dodaj zwierzę' }}</button>
+            </form>
+          </template>
           <section v-if="selectedWorkspaceId" aria-labelledby="animal-list">
             <h2 id="animal-list">Zwierzęta</h2>
             <p v-if="animalsLoading" role="status">Pobieranie zwierząt…</p>
@@ -346,14 +403,17 @@ form, label, .field, dl { display: grid; gap: .55rem; }
 form, dl { gap: 1rem; }
 .workspace-form { padding-bottom: 1.5rem; border-bottom: 1px solid #cbded4; }
 h2 { font-size: 1.25rem; }
+.description-preview { display: grid; gap: .55rem; margin-bottom: 1.25rem; }
+.description-preview h2, .description-preview p { margin: 0; }
+.description-preview textarea { resize: vertical; }
 .field { margin-bottom: 1rem; }
 .animal-list { list-style: none; display: grid; gap: .5rem; padding: 0; }
 .animal-list button { width: 100%; text-align: left; }
 nav { display: flex; flex-wrap: wrap; gap: .5rem; }
 .back { margin-right: .5rem; }
 label, dt { font-weight: 650; }
-input, select, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
-input, select { min-width: 0; border: 1px solid #83998f; }
+input, select, textarea, button { font: inherit; border-radius: .6rem; padding: .65rem .8rem; }
+input, select, textarea { min-width: 0; border: 1px solid #83998f; }
 button { color: white; background: #175441; border: 0; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 3px solid #1877a3; outline-offset: 3px; }

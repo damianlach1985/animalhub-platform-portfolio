@@ -27,7 +27,9 @@ See the [architecture decisions](docs/architecture/AnimalHub_Architecture_Decisi
 1. Start the backend with the instructions below.
 2. Follow the [frontend guide](apps/frontend/README.md) to create a local account
    and run Vue. Sign in, create a workspace, then register an animal.
-3. For the optional Python service, follow the [AI service guide](apps/ai-service/README.md).
+3. To enable OpenAI previews in Compose, create `.env.ai.local` next to
+   `compose.yaml` and set `OPENAI_API_KEY` and `OPENAI_MODEL`. See the
+   [AI service guide](apps/ai-service/README.md#podgląd-z-symfony-w-docker-compose).
 
 The [CI workflow](.github/workflows/ci.yml) runs PHPUnit against a Compose test
 database, builds the Vue frontend with TypeScript checking, runs pytest with

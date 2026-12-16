@@ -41,9 +41,9 @@ services:
   ai-service:
     profiles: ["ai"]
     build: ./apps/ai-service
-    environment:
-      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      OPENAI_MODEL: "${OPENAI_MODEL:-}"
+    env_file:
+      - path: ./.env.ai.local
+        required: false
 
   nginx:
     image: nginx:stable-alpine
