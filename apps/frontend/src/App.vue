@@ -181,7 +181,11 @@ async function analyzeDescription() {
 
   try {
     const result = await previewAnimal(workspaceId, text, controller.signal)
-    if (!controller.signal.aborted) preview.value = result
+    if (controller.signal.aborted) return
+    preview.value = result
+    if (result.name !== null && name.value.trim() === '') {
+      name.value = result.name
+    }
   } catch (failure) {
     if (controller.signal.aborted) return
     previewError.value = failure instanceof ApiError && failure.status === 429
@@ -325,7 +329,7 @@ function addAnother() {
               <p v-if="previewError" class="error" role="alert">{{ previewError }}</p>
               <template v-else-if="preview">
                 <p>Imię: {{ preview.name ?? 'Nie podano' }}</p>
-                <button v-if="preview.name" type="button" :disabled="busy" @click="name = preview.name">
+                <button v-if="preview.name !== null && preview.name.trim() !== name.trim()" type="button" :disabled="busy" @click="name = preview.name">
                   Użyj imienia
                 </button>
                 <p>Masa: {{ preview.weight_grams === null ? 'Nie podano' : `${preview.weight_grams} g` }}</p>
